@@ -34,6 +34,6 @@ mcptcl upgrade                    # 更新到仓库 main 上固定的新快照�
 mcptcl install ~/termux-mcp-copy  # 在指定目录复制一份，连同 config 和同一个 token
 ```
 
-`install` 是离线复制当前安装；副本不占全局命令，用 `~/termux-mcp-copy/mcptcl` 管理，升级也各自独立。
+`install` 是离线复制当前安装；副本不占全局命令，用 `~/termux-mcp-copy/mcptcl` 管理，升级也各自独立。副本和原安装共用同一个 token 和 6218 端口，不要同时启动。
 
 接入 MCP 客户端的配置见 [OPERATIONS.md](OPERATIONS.md)。

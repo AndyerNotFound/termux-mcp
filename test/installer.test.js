@@ -19,14 +19,14 @@ async function fixture(t, options = {}) {
   const application = path.join(root, 'application-fixture');
   for (const directory of [home, bin, application]) await fs.mkdir(directory, { recursive: true });
   const revision = (await fs.readFile(installer, 'utf8')).match(/readonly APP_REVISION='([a-f0-9]{40})'/)[1];
-  const destination = options.customDestination ? path.join(home, 'custom install') : path.join(home, '.local', 'share', 'termux-mcp');
+  const destination = options.customDestination ? path.join(home, 'custom install') : path.join(home, 'termux-mcp');
   const log = path.join(root, 'commands.log');
   const capture = path.join(root, 'launch-capture.json');
   const stateFile = path.join(root, 'state.json');
   const mktemp = execFileSync('sh', ['-c', 'command -v mktemp'], { encoding: 'utf8' }).trim();
   const state = { bin, application, destination, log, revision, node: process.execPath, commandFixture, mktemp, ...options };
   await fs.writeFile(stateFile, JSON.stringify(state));
-  for (const name of ['bash', 'mkdir', 'mktemp', 'chmod', 'mv', 'rm', 'dirname', 'cat']) {
+  for (const name of ['bash', 'mkdir', 'mktemp', 'chmod', 'mv', 'rm', 'dirname', 'cat', 'ln', 'readlink']) {
     const actual = execFileSync('sh', ['-c', 'command -v "$1"', 'fixture', name], { encoding: 'utf8' }).trim();
     await fs.symlink(actual, path.join(bin, name));
   }
@@ -48,10 +48,12 @@ const token = process.env.MCP_AUTH_TOKEN || '';
 fs.writeFileSync(process.env.INSTALLER_CAPTURE, JSON.stringify({
   entry: path.basename(__filename), args: process.argv.slice(2),
   tokenLength: token.length, tokenDigest: crypto.createHash('sha256').update(token).digest('hex'),
-  servers: process.env.MCP_SERVERS_FILE, port: process.env.MCP_PORT,
+  servers: process.env.MCP_SERVERS_FILE, port: process.env.MCP_PORT, root: process.env.TERMUX_MCP_ROOT || null,
 }), { mode: 0o600 });`;
   await fs.writeFile(path.join(application, 'index.js'), entry);
   await fs.writeFile(path.join(application, '.llm_mcp.js'), entry);
+  await fs.mkdir(path.join(application, 'src'), { recursive: true });
+  await fs.writeFile(path.join(application, 'src', 'mcptcl.js'), entry);
   await fs.writeFile(path.join(home, '.mcp_servers.json'), 'existing client settings');
   await fs.writeFile(path.join(home, '.bashrc'), 'existing shell settings');
   const env = { ...process.env, HOME: home, PREFIX: prefix, PATH: bin, INSTALLER_FIXTURE_STATE: stateFile, INSTALLER_CAPTURE: capture };
@@ -98,6 +100,8 @@ test('installer help is read-only and available outside Termux', async () => {
   const result = await runProcess(realBash, [installer, '--help'], { env: { ...process.env, PREFIX: '' } });
   assert.equal(result.code, 0);
   assert.match(result.stdout, /Existing destinations.*refused/);
+  assert.match(result.stdout, /Default: \$HOME\/termux-mcp/);
+  assert.match(result.stdout, /mcptcl/);
 });
 
 test('installer rejects non-Termux environments before touching package or app state', async t => {
@@ -149,6 +153,17 @@ test('installer uses a pinned source and locked script-free dependencies, with p
   assert.equal(captured.entry, '.llm_mcp.js');
   assert.deepEqual(captured.args, ['call', 'termux::shell', '{"command":"printf hello"}']);
   assert.equal(captured.servers, path.join(f.destination, 'config', 'servers.json'));
+  const command = path.join(f.prefix, 'bin', 'mcptcl');
+  assert.equal((await fs.lstat(command)).isSymbolicLink(), true);
+  assert.equal(await fs.readlink(command), path.join(f.destination, 'mcptcl'));
+  const admin = await runProcess(command, [], { env: f.env });
+  assert.equal(admin.code, 0, admin.stderr);
+  captured = JSON.parse(await fs.readFile(f.capture, 'utf8'));
+  assert.equal(captured.entry, 'mcptcl.js');
+  assert.equal(captured.tokenLength, 0);
+  assert.equal(captured.port, undefined);
+  assert.equal(captured.root, f.destination);
+  assert.match(result.stdout, /Global command: mcptcl/);
   await f.noStagingLeft();
 });
 
@@ -162,6 +177,7 @@ test('custom private destinations work without inheriting repository or insecure
     assert.ok(record.args.includes('http.sslVerify=true'));
   }
   await fs.stat(path.join(f.destination, 'start'));
+  await assert.rejects(fs.lstat(path.join(f.prefix, 'bin', 'mcptcl')), { code: 'ENOENT' });
   await f.noStagingLeft();
 });
 
@@ -188,6 +204,16 @@ test('an unsupported existing Node fails without replacing it or installing othe
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Existing Node is unsupported/);
   assert.equal((await f.records()).some(record => ['pkg', 'git', 'npm'].includes(record.name)), false);
+  await assert.rejects(fs.stat(f.destination), { code: 'ENOENT' });
+});
+
+test('an existing mcptcl command blocks installation before any package work', async t => {
+  const f = await fixture(t, { missing: ['node', 'npm', 'git'] });
+  await fs.writeFile(path.join(f.prefix, 'bin', 'mcptcl'), 'existing', { mode: 0o700 });
+  const result = await f.run();
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /already exists/);
+  assert.deepEqual(await f.records(), []);
   await assert.rejects(fs.stat(f.destination), { code: 'ENOENT' });
 });
 
@@ -237,6 +263,7 @@ test('a destination that appears during installation is preserved, not merged or
   assert.notEqual(result.code, 0);
   assert.equal(await fs.readFile(path.join(f.destination, 'other-user-file'), 'utf8'), 'preserve this');
   await assert.rejects(fs.stat(path.join(f.destination, 'app')), { code: 'ENOENT' });
+  await assert.rejects(fs.lstat(path.join(f.prefix, 'bin', 'mcptcl')), { code: 'ENOENT' });
   await f.noStagingLeft();
 });
 

@@ -5,8 +5,11 @@ set -euo pipefail
 umask 077
 
 readonly REPOSITORY='https://github.com/AndyerNotFound/termux-mcp.git'
-readonly APP_REVISION='9bfa46cff56b7da8c18e16435b55664a75b7ff2b'
+readonly APP_REVISION='ed41e487e02707d4f5549ff84aa32d4bc6f05d07'
 STAGING=''
+INSTALL_DIR=''
+LINK_PATH=''
+LINK_CREATED=0
 
 fail() { printf 'Install failed: %s\n' "$*" >&2; exit 1; }
 
@@ -16,6 +19,10 @@ cleanup() {
   if [[ -n "$STAGING" ]]; then
     # This exact directory was exclusively created by mktemp for this attempt.
     rm -rf -- "$STAGING"
+  fi
+  if (( LINK_CREATED == 1 )) && [[ -n "$LINK_PATH" && -L "$LINK_PATH" ]] \
+    && [[ "$(readlink -- "$LINK_PATH" 2>/dev/null || true)" == "$INSTALL_DIR/mcptcl" ]]; then
+    rm -f -- "$LINK_PATH"
   fi
   if (( status != 0 )); then
     printf 'Installation did not complete; existing installations/configuration were not replaced.\n' >&2
@@ -31,7 +38,8 @@ usage() {
     'Termux MCP installer (Node >=22.13.0; no build steps or background service).' \
     'Usage: bash install.sh' \
     'Optional: TERMUX_MCP_INSTALL_DIR=/absolute/new/directory bash install.sh' \
-    'Default: $HOME/.local/share/termux-mcp' \
+    'Default: $HOME/termux-mcp' \
+    'The default installation also links $PREFIX/bin/mcptcl to the management CLI.' \
     'Existing destinations, including symlinks, are always refused.'
 }
 
@@ -48,24 +56,44 @@ git_safe() (
 )
 
 write_launcher() {
-  local destination=$1 entry=$2
+  local destination=$1 entry=$2 mode=$3
   {
     printf '#!%s\nset +x\nset -euo pipefail\n' "$BASH"
     printf 'NODE_BIN=%q\n' "$NODE_BIN"
     cat <<'LAUNCHER'
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+LAUNCHER
+    case "$mode" in
+      server)
+        cat <<'LAUNCHER'
 IFS= read -r MCP_AUTH_TOKEN < "$ROOT/config/token"
 if [[ ! "$MCP_AUTH_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
   printf 'Invalid private MCP token file; refusing to start.\n' >&2
   exit 1
 fi
 export MCP_AUTH_TOKEN
+export MCP_PORT=6218
 LAUNCHER
-    if [[ "$entry" == 'index.js' ]]; then
-      printf 'export MCP_PORT=6218\n'
-    else
-      printf 'export MCP_SERVERS_FILE="$ROOT/config/servers.json"\n'
-    fi
+        ;;
+      client)
+        cat <<'LAUNCHER'
+IFS= read -r MCP_AUTH_TOKEN < "$ROOT/config/token"
+if [[ ! "$MCP_AUTH_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
+  printf 'Invalid private MCP token file; refusing to start.\n' >&2
+  exit 1
+fi
+export MCP_AUTH_TOKEN
+export MCP_SERVERS_FILE="$ROOT/config/servers.json"
+LAUNCHER
+        ;;
+      admin)
+        printf 'export TERMUX_MCP_ROOT="$ROOT"\n'
+        ;;
+      *)
+        printf 'Unknown launcher mode: %s\n' "$mode" >&2
+        return 1
+        ;;
+    esac
     printf 'exec "$NODE_BIN" "$ROOT/app/%s" "$@"\n' "$entry"
   } > "$destination"
   chmod 700 -- "$destination"
@@ -78,11 +106,23 @@ main() {
   [[ -n "${PREFIX:-}" && -x "$PREFIX/bin/bash" ]] && command -v pkg >/dev/null 2>&1 \
     || fail 'Run this installer inside Termux, not a proot/Linux workspace.'
 
-  local install_dir=${TERMUX_MCP_INSTALL_DIR:-$HOME/.local/share/termux-mcp}
+  local default_dir=${HOME%/}/termux-mcp
+  local install_dir=${TERMUX_MCP_INSTALL_DIR:-$default_dir}
   [[ "$install_dir" == /* && "$install_dir" != *$'\n'* && "$install_dir" != *$'\r'* ]] \
     || fail 'TERMUX_MCP_INSTALL_DIR must be an absolute path without line breaks.'
   [[ ! -e "$install_dir" && ! -L "$install_dir" ]] \
     || fail 'The installation destination already exists; nothing was overwritten.'
+  INSTALL_DIR=$install_dir
+
+  local want_link=0
+  if [[ "$install_dir" == "$default_dir" ]]; then
+    want_link=1
+    LINK_PATH=$PREFIX/bin/mcptcl
+    [[ -d "$PREFIX/bin" && -w "$PREFIX/bin" ]] \
+      || fail "$PREFIX/bin is not writable; cannot install the mcptcl command."
+    [[ ! -e "$LINK_PATH" && ! -L "$LINK_PATH" ]] \
+      || fail "The command $LINK_PATH already exists; remove it and run the installer again."
+  fi
 
   local packages=()
   if command -v node >/dev/null 2>&1; then
@@ -119,6 +159,7 @@ main() {
     --registry=https://registry.npmjs.org/ </dev/null
   "$NODE_BIN" --check "$STAGING/app/index.js"
   "$NODE_BIN" --check "$STAGING/app/.llm_mcp.js"
+  "$NODE_BIN" --check "$STAGING/app/src/mcptcl.js"
 
   # Keep secrets outside the checked-out app, so they cannot be added to its Git tree.
   "$NODE_BIN" - "$STAGING" "$REPOSITORY" "$APP_REVISION" <<'CONFIG'
@@ -141,17 +182,27 @@ const servers = { servers: { termux: {
 fs.writeFileSync(path.join(config, 'servers.json'), JSON.stringify(servers, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
 fs.writeFileSync(path.join(root, 'installation.json'), JSON.stringify({ repository, revision, port: 6218 }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
 CONFIG
-  write_launcher "$STAGING/start" 'index.js'
-  write_launcher "$STAGING/client" '.llm_mcp.js'
+  write_launcher "$STAGING/start" 'index.js' server
+  write_launcher "$STAGING/client" '.llm_mcp.js' client
+  write_launcher "$STAGING/mcptcl" 'src/mcptcl.js' admin
 
+  if (( want_link == 1 )); then
+    ln -s -- "$install_dir/mcptcl" "$LINK_PATH"
+    LINK_CREATED=1
+  fi
   # Same-filesystem rename; -n refuses a destination that appeared during setup.
   mv -T -n -- "$STAGING" "$install_dir"
   [[ ! -e "$STAGING" ]] || fail 'The installation destination appeared during setup; it was not replaced.'
   STAGING=''
+  LINK_CREATED=0
   printf '\nInstalled Termux MCP at: %s\n' "$install_dir"
-  printf 'No background service was started and no shell/global MCP configuration was changed.\n'
+  if (( want_link == 1 )); then
+    printf 'Global command: mcptcl\n'
+  fi
+  printf 'No background service was started and no shell/MCP client configuration was changed.\n'
   printf 'Start in the foreground:\n  %q\n' "$install_dir/start"
   printf 'From another Termux session, list tools:\n  %q list\n' "$install_dir/client"
+  printf 'Manage this installation:\n  %q upgrade\n  %q install /absolute/new/directory\n' "$install_dir/mcptcl" "$install_dir/mcptcl"
 }
 
 main "$@"

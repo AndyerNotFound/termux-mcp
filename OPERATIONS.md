@@ -14,6 +14,35 @@ npm ci --ignore-scripts
 The app and MCP implementation version numbers have not changed. Dependency
 versions are pinned, and `package-lock.json` includes the security fixes.
 
+## Management CLI
+
+The default installation (`$HOME/termux-mcp`) links `mcptcl` into
+`$PREFIX/bin`. A custom `TERMUX_MCP_INSTALL_DIR` does not touch the global
+command; use `<directory>/mcptcl` instead.
+
+```sh
+mcptcl upgrade
+mcptcl install /absolute/new/directory
+```
+
+`upgrade` reads `installation.json`, downloads `install.sh` from the recorded
+repository's `main`, checks that the script declares the same repository, and
+compares its pinned `APP_REVISION` with the installed revision. A newer
+snapshot is installed into a private sibling directory; the existing `config/`
+(token and client settings) then replaces the new one, the new tree is
+verified, and only then are the directories swapped. A failed download,
+install or verification leaves the current tree in place; the previous tree is
+removed only after a successful swap. Restart the `start` session afterwards.
+
+`install` copies the current `app/`, launchers, `config/` and
+`installation.json` to a new directory without network access. It refuses
+relative paths, existing destinations, and paths nested with the current
+installation. Modes stay at 700/600, and the copy shares the source token.
+Copies have no global command; manage them with `<directory>/mcptcl`.
+
+Both commands refuse a source whose `installation.json` or `config/` is
+readable by group or others.
+
 ## Required authentication (migration)
 
 Both `/sse` and `/messages` now require `Authorization: Bearer <token>`. The server

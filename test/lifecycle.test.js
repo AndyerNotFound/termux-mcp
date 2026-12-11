@@ -5,7 +5,7 @@ const path = require('node:path');
 const { startHttpServer } = require('../src/http');
 const { connectServer } = require('../src/client-connection');
 const { withFileLocks } = require('../src/file-lock');
-const { temporaryDirectory, testToken, runProcess } = require('./helpers');
+const { temporaryDirectory, testToken, runProcess, processState } = require('./helpers');
 
 async function waitForFile(file) {
   for (let i = 0; i < 100; i += 1) {
@@ -56,10 +56,7 @@ test('closing an SSE session aborts the associated running shell process group',
   await rejected;
   let terminated = false;
   for (let i = 0; i < 50; i += 1) {
-    try {
-      const stat = await fs.readFile('/proc/' + pid + '/stat', 'utf8');
-      if (stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0] === 'Z') { terminated = true; break; }
-    } catch (error) { if (error.code === 'ENOENT') { terminated = true; break; } throw error; }
+    if (['gone', 'Z'].includes(await processState(pid))) { terminated = true; break; }
     await new Promise(resolve => setTimeout(resolve, 20));
   }
   assert.equal(terminated, true);

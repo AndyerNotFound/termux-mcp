@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
+const { processState } = require('./helpers');
 const { runCommand, commandFailed, formatCommand } = require('../src/command');
 const { createToolHandler } = require('../src/tools');
 
@@ -39,9 +39,7 @@ test('timeout kills the shell process group, including its descendants', async (
   const pid = Number(result.stdout.match(/worker=(\d+)/)?.[1]);
   assert.ok(pid);
   await new Promise(resolve => setTimeout(resolve, 100));
-  let state = 'gone';
-  try { const status = await fs.readFile('/proc/' + pid + '/stat', 'utf8'); state = status.slice(status.lastIndexOf(')') + 2).split(' ')[0]; }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const state = await processState(pid);
   assert.ok(['gone', 'Z'].includes(state), 'descendant must no longer execute');
 });
 

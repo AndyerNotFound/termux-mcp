@@ -29,4 +29,16 @@ function sink() {
   return { stdout, stderr, log: value => stdout.push(value), error: value => stderr.push(value) };
 }
 
-module.exports = { temporaryDirectory, testToken, runProcess, sink };
+async function processState(pid, read = fs.readFile) {
+  try {
+    const stat = await read('/proc/' + pid + '/stat', 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
+  } catch (error) {
+    // A process can vanish after procfs opens the file but before read(2).
+    // Linux reports ESRCH in that race, not only ENOENT at open time.
+    if (['ENOENT', 'ESRCH'].includes(error.code)) return 'gone';
+    throw error;
+  }
+}
+
+module.exports = { temporaryDirectory, testToken, runProcess, sink, processState };

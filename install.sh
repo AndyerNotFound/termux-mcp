@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Install an immutable, tested application snapshot; never track a moving branch.
+set +x
+set -euo pipefail
+umask 077
+
+readonly REPOSITORY='https://github.com/AndyerNotFound/termux-mcp.git'
+readonly APP_REVISION='9bfa46cff56b7da8c18e16435b55664a75b7ff2b'
+STAGING=''
+
+fail() { printf 'Install failed: %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "$STAGING" ]]; then
+    # This exact directory was exclusively created by mktemp for this attempt.
+    rm -rf -- "$STAGING"
+  fi
+  if (( status != 0 )); then
+    printf 'Installation did not complete; existing installations/configuration were not replaced.\n' >&2
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+usage() {
+  printf '%s\n' \
+    'Termux MCP installer (Node >=22.13.0; no build steps or background service).' \
+    'Usage: bash install.sh' \
+    'Optional: TERMUX_MCP_INSTALL_DIR=/absolute/new/directory bash install.sh' \
+    'Default: $HOME/.local/share/termux-mcp' \
+    'Existing destinations, including symlinks, are always refused.'
+}
+
+node_supported() {
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)' >/dev/null 2>&1
+}
+
+git_safe() (
+  # Do not inherit a caller's repository/index or URL-rewrite configuration.
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_SSL_NO_VERIFY
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -c core.hooksPath=/dev/null -c http.followRedirects=false -c http.sslVerify=true "$@"
+)
+
+write_launcher() {
+  local destination=$1 entry=$2
+  {
+    printf '#!%s\nset +x\nset -euo pipefail\n' "$BASH"
+    printf 'NODE_BIN=%q\n' "$NODE_BIN"
+    cat <<'LAUNCHER'
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+IFS= read -r MCP_AUTH_TOKEN < "$ROOT/config/token"
+if [[ ! "$MCP_AUTH_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
+  printf 'Invalid private MCP token file; refusing to start.\n' >&2
+  exit 1
+fi
+export MCP_AUTH_TOKEN
+LAUNCHER
+    if [[ "$entry" == 'index.js' ]]; then
+      printf 'export MCP_PORT=6218\n'
+    else
+      printf 'export MCP_SERVERS_FILE="$ROOT/config/servers.json"\n'
+    fi
+    printf 'exec "$NODE_BIN" "$ROOT/app/%s" "$@"\n' "$entry"
+  } > "$destination"
+  chmod 700 -- "$destination"
+}
+
+main() {
+  if (( $# == 1 )) && [[ "$1" == '--help' ]]; then usage; return; fi
+  (( $# == 0 )) || fail 'Unknown argument; use --help.'
+  [[ -n "${HOME:-}" && "$HOME" == /* ]] || fail 'HOME must be an absolute private directory.'
+  [[ -n "${PREFIX:-}" && -x "$PREFIX/bin/bash" ]] && command -v pkg >/dev/null 2>&1 \
+    || fail 'Run this installer inside Termux, not a proot/Linux workspace.'
+
+  local install_dir=${TERMUX_MCP_INSTALL_DIR:-$HOME/.local/share/termux-mcp}
+  [[ "$install_dir" == /* && "$install_dir" != *$'\n'* && "$install_dir" != *$'\r'* ]] \
+    || fail 'TERMUX_MCP_INSTALL_DIR must be an absolute path without line breaks.'
+  [[ ! -e "$install_dir" && ! -L "$install_dir" ]] \
+    || fail 'The installation destination already exists; nothing was overwritten.'
+
+  local packages=()
+  if command -v node >/dev/null 2>&1; then
+    node_supported || fail 'Existing Node is unsupported; update to Node >=22.13.0 first.'
+  else
+    packages+=(nodejs-lts)
+  fi
+  command -v npm >/dev/null 2>&1 || packages+=(npm)
+  command -v git >/dev/null 2>&1 || packages+=(git)
+  if (( ${#packages[@]} )); then
+    printf 'Installing missing tools from the configured, signed Termux package repositories.\n'
+    pkg install -y "${packages[@]}" </dev/null
+  fi
+  command -v node >/dev/null 2>&1 && node_supported || fail 'Node >=22.13.0 is required.'
+  command -v npm >/dev/null 2>&1 || fail 'npm is required (pkg install npm).'
+  command -v git >/dev/null 2>&1 || fail 'git is required (pkg install git).'
+  NODE_BIN=$(command -v node)
+  [[ "$NODE_BIN" == /* && -x "$NODE_BIN" ]] || fail 'node must resolve to an executable absolute path.'
+
+  local parent resolved
+  parent=$(dirname -- "$install_dir")
+  mkdir -p -- "$parent"
+  STAGING=$(mktemp -d "$parent/.termux-mcp-stage.XXXXXXXX")
+  printf 'Fetching pinned application revision %.12s.\n' "$APP_REVISION"
+  git_safe init --quiet --template= "$STAGING/app"
+  git_safe -C "$STAGING/app" remote add origin "$REPOSITORY"
+  git_safe -C "$STAGING/app" fetch --quiet --depth=1 origin "$APP_REVISION" </dev/null
+  resolved=$(git_safe -C "$STAGING/app" rev-parse --verify 'FETCH_HEAD^{commit}')
+  [[ "$resolved" == "$APP_REVISION" ]] || fail 'Fetched revision does not match the pinned application commit.'
+  git_safe -C "$STAGING/app" checkout --quiet --detach "$APP_REVISION"
+
+  printf 'Installing locked production dependencies (lifecycle scripts disabled; no compilation).\n'
+  npm --prefix "$STAGING/app" ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    --registry=https://registry.npmjs.org/ </dev/null
+  "$NODE_BIN" --check "$STAGING/app/index.js"
+  "$NODE_BIN" --check "$STAGING/app/.llm_mcp.js"
+
+  # Keep secrets outside the checked-out app, so they cannot be added to its Git tree.
+  "$NODE_BIN" - "$STAGING" "$REPOSITORY" "$APP_REVISION" <<'CONFIG'
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const [root, repository, revision] = process.argv.slice(2);
+const config = path.join(root, 'config');
+fs.mkdirSync(config, { mode: 0o700 });
+if ((fs.statSync(root).mode & 0o077) || (fs.statSync(config).mode & 0o077)) {
+  throw new Error('Installation filesystem must enforce private directory permissions');
+}
+const tokenPath = path.join(config, 'token');
+fs.writeFileSync(tokenPath, crypto.randomBytes(32).toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
+if (fs.statSync(tokenPath).mode & 0o077) throw new Error('Private token permissions could not be enforced');
+const servers = { servers: { termux: {
+  url: 'http://127.0.0.1:6218/sse',
+  headers: { Authorization: 'Bearer ${MCP_AUTH_TOKEN}' },
+} } };
+fs.writeFileSync(path.join(config, 'servers.json'), JSON.stringify(servers, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+fs.writeFileSync(path.join(root, 'installation.json'), JSON.stringify({ repository, revision, port: 6218 }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+CONFIG
+  write_launcher "$STAGING/start" 'index.js'
+  write_launcher "$STAGING/client" '.llm_mcp.js'
+
+  # Same-filesystem rename; -n refuses a destination that appeared during setup.
+  mv -T -n -- "$STAGING" "$install_dir"
+  [[ ! -e "$STAGING" ]] || fail 'The installation destination appeared during setup; it was not replaced.'
+  STAGING=''
+  printf '\nInstalled Termux MCP at: %s\n' "$install_dir"
+  printf 'No background service was started and no shell/global MCP configuration was changed.\n'
+  printf 'Start in the foreground:\n  %q\n' "$install_dir/start"
+  printf 'From another Termux session, list tools:\n  %q list\n' "$install_dir/client"
+}
+
+main "$@"

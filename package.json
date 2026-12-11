@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "lint": "eslint . && bash -n test-mcp-bash.sh",
+    "lint": "eslint . && bash -n test-mcp-bash.sh && bash -n install.sh",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "check": "npm run lint && npm run typecheck && npm test"

@@ -67,8 +67,32 @@ fs.writeFileSync(process.env.INSTALLER_CAPTURE, JSON.stringify({
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return { root, home, prefix, bin, destination, env, revision, capture, records, noStagingLeft,
-    run: () => runProcess(realBash, [installer], { env }) };
+    run: () => runProcess(realBash, [installer], { env }),
+    runPiped: script => runProcess(realBash, [], { env, input: script }) };
 }
+
+test('README documents the installer URL and one-liner that this repository ships', async () => {
+  const readme = await fs.readFile(path.join(repository, 'README.md'), 'utf8');
+  const source = await fs.readFile(installer, 'utf8');
+  const declared = source.match(/readonly REPOSITORY='https:\/\/github\.com\/([^/']+)\/([^/']+)\.git'/);
+  assert.ok(declared, 'installer must declare its source repository');
+  const url = `https://raw.githubusercontent.com/${declared[1]}/${declared[2]}/main/install.sh`;
+  const commands = [...readme.matchAll(/```bash\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const command = commands.find(candidate => candidate.includes(url));
+  assert.ok(command, 'README must show a bash block containing ' + url);
+  assert.ok(command.includes('curl -fsSL ' + url + ' | bash'), 'README must document the curl | bash form');
+  const syntax = await runProcess(realBash, ['-n'], { input: command });
+  assert.equal(syntax.code, 0, syntax.stderr);
+});
+
+test('the documented curl | bash form works when the script arrives on stdin', async t => {
+  const f = await fixture(t);
+  const result = await f.runPiped(await fs.readFile(installer, 'utf8'));
+  assert.equal(result.code, 0, result.stderr);
+  await fs.stat(path.join(f.destination, 'start'));
+  await fs.stat(path.join(f.destination, 'client'));
+  await f.noStagingLeft();
+});
 
 test('installer help is read-only and available outside Termux', async () => {
   const result = await runProcess(realBash, [installer, '--help'], { env: { ...process.env, PREFIX: '' } });

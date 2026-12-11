@@ -13,6 +13,8 @@ const TOKEN = 'b'.repeat(64);
 async function makeInstall(root, options = {}) {
   const revision = options.revision || REVISION;
   await fs.mkdir(path.join(root, 'app', 'src'), { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(root, 'app', '.git'), { recursive: true });
+  await fs.writeFile(path.join(root, 'app', '.git', 'HEAD'), 'ref: refs/heads/main\n');
   for (const file of ['index.js', '.llm_mcp.js', path.join('src', 'mcptcl.js')]) {
     await fs.writeFile(path.join(root, 'app', file), '// fixture\n');
   }
@@ -49,6 +51,7 @@ test('install copies the complete snapshot and keeps its private modes', async t
   assert.equal((await fs.stat(path.join(target, 'config', 'token'))).mode & 0o777, 0o600);
   assert.equal((await fs.stat(path.join(target, 'mcptcl'))).mode & 0o777, 0o700);
   assert.equal(await fs.readFile(path.join(target, 'app', 'src', 'mcptcl.js'), 'utf8'), '// fixture\n');
+  await assert.rejects(fs.stat(path.join(target, 'app', '.git')), { code: 'ENOENT' });
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'installation.json'), 'utf8')), {
     repository: REPOSITORY, revision: REVISION, port: 6218,
   });

@@ -150,6 +150,17 @@ async function createJob(parent, prefix) {
   return job;
 }
 
+async function copyApplication(source, target) {
+  const stat = await fs.lstat(source);
+  if (!stat.isDirectory()) throw new Error('app 必须是目录');
+  await fs.mkdir(target, { mode: PRIVATE_DIR });
+  await fs.chmod(target, PRIVATE_DIR);
+  for (const name of await fs.readdir(source)) {
+    if (name === '.git') continue;
+    await copyEntry(path.join(source, name), path.join(target, name));
+  }
+}
+
 async function installCopy(root, destination, options = {}) {
   const output = options.output || console;
   const source = path.resolve(root);
@@ -166,7 +177,8 @@ async function installCopy(root, destination, options = {}) {
     for (const entry of COPY_ENTRIES) {
       const from = path.join(source, entry);
       if ((await fs.lstat(from)).isSymbolicLink()) throw new Error(entry + ' 不能是符号链接');
-      await copyEntry(from, path.join(staging, entry));
+      if (entry === 'app') await copyApplication(from, path.join(staging, 'app'));
+      else await copyEntry(from, path.join(staging, entry));
     }
     await verifyTree(staging, metadata);
     await publish(staging, target);

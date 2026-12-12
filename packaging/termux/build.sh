@@ -27,6 +27,8 @@ package="$out/termux-mcp_${arch}.deb"
 mkdir -p "$root/DEBIAN" "$root/$prefix/bin" "$root/$prefix/share/doc/termux-mcp"
 chmod 755 "$root/DEBIAN"
 install -m 0755 "$binary" "$root/$prefix/bin/termux-mcp"
+ln -s termux-mcp "$root/$prefix/bin/mcptcl"
+install -m 0755 "$repo/packaging/termux/preinst" "$root/DEBIAN/preinst"
 install -m 0644 "$repo/LICENSE" "$root/$prefix/share/doc/termux-mcp/copyright"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: termux-mcp
@@ -49,12 +51,15 @@ dpkg-deb --root-owner-group -Zxz --build "$root" "$package"
 dpkg-deb -x "$package" "$work/check"
 cmp "$binary" "$work/check/$prefix/bin/termux-mcp"
 [[ -x "$work/check/$prefix/bin/termux-mcp" ]]
-[[ $(find "$work/check" ! -type d | wc -l) -eq 2 ]]
+[[ $(find "$work/check" ! -type d | wc -l) -eq 3 ]]
+[[ $(readlink "$work/check/$prefix/bin/mcptcl") == termux-mcp ]]
+[[ "$work/check/$prefix/bin/mcptcl" -ef "$work/check/$prefix/bin/termux-mcp" ]]
+dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./preinst | cmp - "$repo/packaging/termux/preinst"
 cmp "$repo/LICENSE" "$work/check/$prefix/share/doc/termux-mcp/copyright"
-rm -- "$root/DEBIAN/control"
+rm -- "$root/DEBIAN/control" "$root/DEBIAN/preinst"
 rmdir "$root/DEBIAN"
 for dir in "$root" "$work/check"; do
-  rm -- "$dir/$prefix/bin/termux-mcp" "$dir/$prefix/share/doc/termux-mcp/copyright"
+  rm -- "$dir/$prefix/bin/mcptcl" "$dir/$prefix/bin/termux-mcp" "$dir/$prefix/share/doc/termux-mcp/copyright"
   (cd "$dir" && rmdir "$prefix/bin" && rmdir -p "$prefix/share/doc/termux-mcp")
   rmdir "$dir"
 done

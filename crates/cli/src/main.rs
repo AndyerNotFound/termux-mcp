@@ -1,3 +1,4 @@
+mod help;
 use anyhow::{Context, Result};
 use clap::Parser;
 use std::{
@@ -6,13 +7,11 @@ use std::{
     process::ExitCode,
 };
 #[derive(Parser)]
-#[command(
-    version,
-    about = "Authenticated local MCP service for Termux",
-    after_help = "Commands: server, client, install, migrate <old-root> <new-root>, setup, uninstall, upgrade, doctor, tools, git, intercept, chmod, log, shizuku-setup, shizuku"
-)]
+#[command(version, disable_help_flag = true)]
 struct Cli {
-    #[arg(trailing_var_arg=true,num_args=1..)]
+    #[arg(short = 'h', long)]
+    help: bool,
+    #[arg(trailing_var_arg = true)]
     args: Vec<String>,
 }
 fn root(args: &[&str]) -> Result<Option<PathBuf>> {
@@ -48,6 +47,9 @@ fn token(root: Option<&Path>) -> Result<String> {
 async fn run() -> Result<bool> {
     let cli = Cli::parse();
     let args = cli.args.iter().map(String::as_str).collect::<Vec<_>>();
+    if help::show(if cli.help { &[] } else { &args })? {
+        return Ok(true);
+    }
     let root = root(&args)?;
     match args.as_slice() {
         ["server"] => {

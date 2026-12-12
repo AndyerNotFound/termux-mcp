@@ -1,0 +1,18 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# dpkg may replace an unowned file. Refuse unrelated commands before unpacking.
+set -eu
+case "${1:-}" in
+  install|upgrade) ;;
+  *) exit 0 ;;
+esac
+bin=/data/data/com.termux/files/usr/bin
+entry=$bin/mcptcl
+if [ -L "$entry" ]; then
+  case "$(readlink "$entry")" in
+    termux-mcp|"$bin/termux-mcp") exit 0 ;;
+  esac
+elif [ ! -e "$entry" ]; then
+  exit 0
+fi
+printf '%s\n' "已有其他 mcptcl，未覆盖：$entry" '请先用 ls -l "$PREFIX/bin/mcptcl" 核对，保留旧入口并改名后再安装。' >&2
+exit 1

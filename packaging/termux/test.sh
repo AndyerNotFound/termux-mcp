@@ -9,14 +9,26 @@ root="$HOME/.termux-mcp"
 cmd="$base/data/data/com.termux/files/usr/bin/termux-mcp"
 mkdir -m 700 "$HOME"
 install -Dm755 target/debug/termux-mcp "$cmd"
-"$cmd" tools list | grep -Fx 'file: enabled'
+bin=${cmd%/*}
+export PATH="$bin:$PATH"
+bash packaging/termux/test-preinst.sh
+ln -s termux-mcp "$bin/mcptcl"
+mcptcl | grep -F '用法：mcptcl'
+mcptcl --help | grep -F 'tools preset'
+mcptcl --version | grep -E '[0-9]+\.[0-9]+\.[0-9]+'
+mcptcl tools --help | grep -F 'tools enable'
+mcptcl help chmod | grep -F '只读'
+termux-mcp -h | grep -F '用法：termux-mcp'
+[[ ! -e $root ]]
+mcptcl tools list | grep -Fx 'file: enabled'
+[[ $(mcptcl tools list) == "$(termux-mcp tools list)" ]]
 [[ $(stat -c %a "$root/config/token") == 600 ]]
 [[ $(stat -c %a "$root/config") == 700 ]]
 [[ ! -e "$TERMUX_MCP_ROOT" && ! -e "$root/app" ]]
-"$cmd" chmod 400 "$base"
+mcptcl chmod 400 "$base"
 fingerprint=$(sha256sum "$root/config/token" "$root/config/security.json")
 install -m755 target/debug/termux-mcp "$cmd"
-"$cmd" doctor
+mcptcl doctor | grep -Fx 'tools: file'
 [[ $fingerprint == "$(sha256sum "$root/config/token" "$root/config/security.json")" ]]
 if "$cmd" upgrade; then exit 1; fi
 if env -u HOME "$cmd" tools list; then exit 1; fi

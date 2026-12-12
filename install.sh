@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 readonly REPOSITORY='https://github.com/AndyerNotFound/termux-mcp.git'
-readonly APP_REVISION='5928229ff9b43b06e656aa80b8bb4d8e65f5db6c'
+readonly APP_REVISION='87a6cbcb9fcb7af4fa164264f39a2816065cb97f'
 STAGING=''
 INSTALL_DIR=''
 LINK_PATH=''

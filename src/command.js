@@ -9,7 +9,7 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
  * as the shell; detached alone does not make child.kill() recursive.
  * @param {string} bin
  * @param {string[]} args
- * @param {{timeoutMs?: number, maxOutputBytes?: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv}} [options]
+ * @param {{timeoutMs?: number, maxOutputBytes?: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv, cwd?: string, input?: string, onData?: (stream: 'stdout'|'stderr', chunk: Buffer) => void}} [options]
  */
 function runCommand(bin, args, options = {}) {
   const timeoutMs = options.timeoutMs ?? COMMAND_TIMEOUT_MS;
@@ -33,8 +33,13 @@ function runCommand(bin, args, options = {}) {
     const child = spawn(bin, args, {
       detached: process.platform !== 'win32',
       env: options.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: options.cwd,
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });
+    if (options.input !== undefined) {
+      child.stdin.on('error', cause => { if (!('code' in cause) || cause.code !== 'EPIPE') error = 'Command input failed'; });
+      child.stdin.end(options.input);
+    }
 
     function finish(code, signal) {
       if (finished) return;
@@ -66,7 +71,11 @@ function runCommand(bin, args, options = {}) {
 
     function collect(chunks, chunk) {
       const remaining = Math.max(0, maxOutputBytes - size);
-      if (remaining) chunks.push(chunk.subarray(0, remaining));
+      if (remaining) {
+        const data = chunk.subarray(0, remaining);
+        chunks.push(data);
+        options.onData?.(chunks === stdout ? 'stdout' : 'stderr', data);
+      }
       size += chunk.length;
       if (size > maxOutputBytes && !outputLimit) {
         outputLimit = true;

@@ -1,20 +1,22 @@
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { CallToolRequestSchema, ListToolsRequestSchema } = require('@modelcontextprotocol/sdk/types.js');
 const { z } = require('zod');
-const { createFileHandler } = require('./files');
+const { createFileHandler, BASE } = require('./files');
 const { fileInputSchema } = require('./file-schema');
 const { runCommand, commandFailed, formatCommand } = require('./command');
 const { createManagedFileHandler, MANAGED_ACTIONS } = require('./managed-files');
 const { readSecurity } = require('./security-config');
 const { elevatedRead } = require('./shizuku');
 const { logEvent } = require('./logging');
+const { createExecutionSession } = require('./execution-session');
+const { shellTool, callShell } = require('./shell-tool');
+const { gitTool, callGit } = require('./git-tool');
+const { testTool, callTest } = require('./test-tool');
 
-const shellArguments = z.object({ command: z.string().min(1).max(1024 * 1024) }).strict();
 const environmentArguments = z.object({ tool: z.string().min(1).max(512).regex(/^[A-Za-z0-9_./+-]+$/, 'Invalid tool name') }).strict();
 
 const TOOLS = [
-  { name: 'shell', description: 'Execute arbitrary shell commands with timeout and bounded output. Avoid hanging termux-api commands.',
-    inputSchema: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 1048576 } }, required: ['command'], additionalProperties: false } },
+  shellTool,
   { name: 'check_environment', description: 'Check whether an executable is installed; does not execute tool-name expressions.',
     inputSchema: { type: 'object', properties: { tool: { type: 'string', minLength: 1, maxLength: 512, pattern: '^[A-Za-z0-9_./+-]+$' } }, required: ['tool'], additionalProperties: false },
     annotations: { readOnlyHint: true } },
@@ -36,7 +38,14 @@ const MANAGED_TOOLS = [{
     ...fileInputSchema,
     properties: { ...fileInputSchema.properties, action: { type: 'string', enum: MANAGED_ACTIONS } },
   },
-}];
+}, shellTool, gitTool, testTool];
+
+const EXECUTORS = new Map([['shell', callShell], ['git', callGit], ['test', callTest]]);
+
+function toolError(error) {
+  const code = error instanceof z.ZodError ? 'INVALID_REQUEST' : error.code || 'BACKEND_ERROR';
+  return textResult('Error: ' + code + ': ' + errorMessage(error), true, { error_code: code });
+}
 
 /** @typedef {Parameters<typeof createFileHandler>[0] & {managedRoot?: string, elevatedRead?: Parameters<typeof createManagedFileHandler>[0]['elevatedRead']}} ToolOptions */
 
@@ -45,37 +54,49 @@ function createToolHandler(options = {}) {
   const root = options.managedRoot;
   const file = root === undefined ? createFileHandler(options) : undefined;
   const managedFile = root !== undefined ? createManagedFileHandler({ elevatedRead, ...options, root }) : undefined;
+  const session = createExecutionSession();
+  const base = options.base ?? (managedFile ? BASE : process.cwd());
   let logLevel = 'warn';
-  return async function callTool(name, input, { signal = undefined } = {}) {
+  async function policy() {
+    try {
+      const security = await readSecurity(root);
+      session.refresh(security);
+      logLevel = security.logLevel;
+      return security;
+    } catch {
+      session.reset();
+      logEvent(logLevel, 'configuration_error');
+      throw new Error('Invalid or unavailable MCP security configuration');
+    }
+  }
+  async function listTools() {
+    if (!managedFile) return TOOLS;
+    const { execution } = await policy();
+    return MANAGED_TOOLS.filter(tool => execution.tools.some(name => name === tool.name));
+  }
+  async function callTool(name, input, { signal = undefined } = {}) {
     if (managedFile) {
       let security;
-      try {
-        security = await readSecurity(root);
-        logLevel = security.logLevel;
-      } catch {
-        logEvent(logLevel, 'configuration_error');
-        return textResult('Error: Invalid or unavailable MCP security configuration', true);
-      }
-      if (name !== 'file') {
+      try { security = await policy(); }
+      catch (error) { return textResult('Error: ' + error.message, true); }
+      if (!security.execution.tools.includes(name)) {
         logEvent(security.logLevel, 'invalid_request');
-        return textResult('Tool not available in managed MCP', true);
+        return textResult('Tool not available in managed MCP', true, { error_code: 'TOOL_DISABLED' });
       }
       try {
-        const result = await managedFile(input, security, { signal });
-        logEvent(security.logLevel, 'request_ok');
-        return textResult(result);
+        const result = name === 'file'
+          ? textResult(await managedFile(input, security, { signal }))
+          : await EXECUTORS.get(name)(input, { session, signal, root, base, security });
+        logEvent(security.logLevel, result.isError ? 'backend_error' : 'request_ok');
+        return result;
       } catch (error) {
         logEvent(security.logLevel, error.code === 'MCP_ACCESS_DENIED' ? 'access_denied' :
           error instanceof z.ZodError ? 'invalid_request' : 'backend_error');
-        return textResult('Error: ' + errorMessage(error), true);
+        return name === 'file' ? textResult('Error: ' + errorMessage(error), true) : toolError(error);
       }
     }
     try {
-      if (name === 'shell') {
-        const { command } = shellArguments.parse(input);
-        const result = await runCommand('sh', ['-c', command], { signal });
-        return textResult(formatCommand(result), commandFailed(result), result);
-      }
+      if (name === 'shell') return await callShell(input, { session, signal, base });
       if (name === 'check_environment') {
         const { tool } = environmentArguments.parse(input);
         const result = await runCommand('sh', ['-c', 'command -v "$1" >/dev/null 2>&1', 'mcp-check', tool], { timeoutMs: 10_000, signal });
@@ -87,17 +108,18 @@ function createToolHandler(options = {}) {
       if (name === 'file') return textResult(await file(input, { signal }));
       return textResult('Unknown tool: ' + name, true);
     } catch (error) {
-      return textResult('Error: ' + errorMessage(error), true);
+      return name === 'shell' ? toolError(error) : textResult('Error: ' + errorMessage(error), true);
     }
-  };
+  }
+  return Object.assign(callTool, { listTools, close: session.close });
 }
 
 /** @param {ToolOptions} options */
 function createServer(options = {}) {
   const server = new Server({ name: 'termux', version: '2.0.0' }, { capabilities: { tools: {} } });
   const callTool = createToolHandler(options);
-  const tools = options.managedRoot === undefined ? TOOLS : MANAGED_TOOLS;
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+  server.onclose = callTool.close;
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await callTool.listTools() }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => callTool(request.params.name, request.params.arguments || {}, { signal: extra.signal }));
   return server;
 }

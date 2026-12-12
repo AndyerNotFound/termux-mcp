@@ -6,9 +6,11 @@ function escapeRegex(text) {
 
 try {
   const { text, action, searchPattern, replaceWith, useRegex, maxResults, maxBytes } = workerData;
-  const pattern = useRegex ? searchPattern : escapeRegex(searchPattern);
+  const pattern = useRegex || action === 'select_lines' ? searchPattern : escapeRegex(searchPattern);
   let result;
-  if (action === 'replace') {
+  if (action === 'select_lines') {
+    result = require('./selected-lines').selectLines(text, workerData.selector, maxBytes);
+  } else if (action === 'replace') {
     const re = new RegExp(pattern, 'g');
     let count = 0;
     const textBytes = Buffer.byteLength(text);

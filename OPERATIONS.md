@@ -162,8 +162,9 @@ operation deadline); `timeoutMs` can override it. `connectTimeoutMs` defaults to
 
 ## Managed path permissions
 
-An installed `start` exposes the scoped `file` tool, not `shell` or
-`check_environment`. It denies access until the local administrator adds grants:
+By default an installed `start` exposes only the scoped `file` tool. Older
+policies without an execution section also start in this mode. The file tool
+denies access until the local administrator adds grants:
 
 ```sh
 mcptcl chmod 600 /storage/emulated/0/Download/Termux
@@ -185,13 +186,142 @@ The service does not recurse when deleting or copying a directory and does not
 expose archive operations or OS `chmod` in managed mode. A parent directory must
 already exist before creating a file or subdirectory.
 
+## Optional coding tools (managed installations)
+
+**Trust boundary:** `shell` and `test` execute code with the Termux UID. An
+ACL check on the starting `cwd` does NOT confine subsequent file access. In
+particular, other same-UID code can access Termux user files and run Git itself.
+Use a separate OS identity or service if credentials must be inaccessible.
+Leave execution disabled for untrusted clients and projects. New commands use
+an environment allowlist, not the server's full environment. They never use
+Shizuku. Treat repositories, configuration, attributes, test code and output
+as trusted input. Never put secrets into command strings, URLs or test output.
+
+From the **local** admin terminal on an installation containing this code:
+
+```sh
+mcptcl doctor
+mcptcl setup --git                   # if missing; --python and --make also supported
+mcptcl chmod 600 "$HOME/project"     # actual, trusted working directory
+mcptcl tools preset coding           # exactly shell, git (read), test
+mcptcl tools list
+```
+
+Specify that absolute directory as `cwd` for every request unless using the
+shared-storage base described above. Shell/test and Git mutations require a
+`600` working directory, Git queries at least `400`. `tools enable|disable
+<name>` toggles one tool including `file`. `tools preset default` returns to
+file-only. Both presets reset Git grants and destinations, not path permissions
+or intercept rules. `setup --git` only installs a missing CLI via Termux `pkg`;
+it does not authenticate, change grants or start the service. `setup <name>`
+retains its existing offline behavior. Old snapshots must be upgraded before
+using these commands; a source checkout alone does not update an installation.
+
+The next `tools/list` and `tools/call` re-read private `security.json`. Refresh
+the client's discovery cache after changing the list. Observing an execution,
+ACL or Shizuku policy change invalidates that session's results and cancels
+its background tasks. This is not a live watchdog: stop the listener to end
+active sessions without waiting for another request. The file-only smoke test
+below intentionally rejects a coding-enabled instance.
+
+### Interception
+
+```sh
+mcptcl intercept 'git push *'
+mcptcl intercept list
+mcptcl intercept check 'git push origin main'
+mcptcl intercept remove 1
+```
+
+Rules match the entire case-sensitive, whitespace-normalized command; `*`
+means any sequence, `?` one character. Quote them for the local shell. IDs are
+one-based positions; re-list after removal. Up to 64 patterns of 256 characters.
+The check applies to shell input and generated Git and test command lines,
+not commands inside scripts. It is an accident guard, not a shell parser or a
+sandbox. `COMMAND_INTERCEPTED` reports the rule number without echoing input.
+
+### Shell, selection and reuse
+
+Examples of MCP argument objects (one request per line):
+
+```jsonl
+{"command":"pwd","cwd":"/absolute/project"}
+{"command":"printf 'first\\nlast\\n'","result_selector":{"mode":"tail","lines":1}}
+{"command":"npm test","cwd":"/absolute/project","run_in_background":true,"timeout":300}
+{"action":"list"}
+{"action":"output","task_id":"<task_id>","incremental":false}
+{"action":"cancel","task_id":"<task_id>"}
+{"result_id":"<result_id>","result_selector":{"mode":"line_match","regex":"error|failed","ignore_case":true}}
+```
+
+`timeout` is 1–3600 seconds (default 120). Output is capped at 8 MiB combined;
+exceeding it ends the command. Selection happens **after** collection, never
+changes the exit code or turns a failed execution into success. Invalid selector
+syntax is rejected before launch. If selection fails after execution, use the
+returned `structuredContent.result_id` if available; do not repeat side effects.
+
+* `line_range`: one-based inclusive `start_line` and `end_line`, or up to 32
+  `ranges` such as `[[1,3],[9,11]]`. Overlaps return each line once.
+* `line_match`: exactly one literal `field` or JavaScript `regex`; optional
+  `ignore_case`, `context_before`, `context_after`. Regex matching runs in a
+  bounded worker. `head`/`tail` take `lines`.
+* For line selectors, `stream` is `stdout`, `stderr`, or `both` (default:
+  stdout followed by stderr). Optional `show_line_numbers`, zero-based `offset`
+  and `limit` (default/max 10000). Continue with `selection.next_offset`.
+* `json_pointer` takes `pointer` (RFC 6901). It selects the structured test
+  report or JSON stdout by default; an explicit stream selects raw JSON text.
+
+All three tools accept `result_id` with only an optional selector. IDs are
+random, in-memory, scoped to one tool and one connection. Foreground `cache:false`
+opts out. Results expire after five minutes or earlier under pressure (16 results
+and 8 MiB per connection, 32 MiB overall). No disk spool. Four concurrent jobs
+per connection, eight overall. Background shell output is incremental by default;
+selectors and `incremental:false` read a full snapshot. Completed tasks can be
+replayed by result ID. Disconnecting cancels running tasks and clears stored
+results. Use a persistent MCP client for these features: separate one-shot
+`client call` invocations do **not** share a session.
+
+### Git
+
+Use a trusted repository root, e.g. `{"action":"status","cwd":"/absolute/project"}`.
+The tool uses fixed argument vectors, literal relative `paths`, no interactive
+Git prompts, no raw flags, and no token input. It rejects repositories with
+more restrictive descendant grants. `mcptcl git status` lists capabilities;
+`mcptcl git enable|disable <grant>` changes one grant:
+
+* `read`: status, diff, numstat, log, show, blame, branches, worktrees.
+* `write`: add, commit (requires `message`), checkout (branch switch),
+  worktree_add (requires a new, separately permitted `path`). No implicit
+  add-all. Paths for commit use Git's path semantics.
+* `destructive`: restore, discard_hunk (one path, zero-based unstaged `hunk`),
+  worktree_remove (no force). Grant only when needed.
+* `remote`: fetch, fast-forward-only pull, push. Also requires `write`, a
+  `branch` and an admin-approved HTTPS destination. Use `mcptcl git allow
+  "$HOME/project" origin https://example.org/team/project.git` and `mcptcl git
+  revoke "$HOME/project" origin`. `remote` defaults to `origin`. Destinations
+  are pinned by directory and alias; URL rewrites are refused. Configure any
+  authentication locally with Git. Transport diagnostics are not returned or
+  cached. These restrictions apply to the Git tool, not to arbitrary shell code.
+
+### Test
+
+`{"runner":"auto","cwd":"/absolute/project"}` selects by project markers.
+Choose `node` (node:test), `python`/`unittest`, `pytest`, `jest`, `vitest`,
+`mocha` or `make` explicitly for mixed projects. The JS framework binaries must
+already be installed in the project. No package downloads via MCP. `paths` and
+`filter` are runner-specific; `fail_fast` is unavailable for node:test and Make.
+`rerun_failed` is pytest-only. The test tool returns counts plus at most 100
+failed entries; `{"mode":"json_pointer","pointer":"/failures"}` selects them.
+`make test` has no standard case report and only returns target status. Missing
+runners, empty suites, malformed reports, failed tests and timeouts are errors.
+
 ## File and command behavior
 
 - A direct source-checkout server without an installation root retains the
   authenticated legacy tools for local development. It is **not sandboxed**;
   its `shell` has the Termux user's permissions. Use the installed `start`
-  launcher for path enforcement.
-- In legacy development mode only, `shell` returns stdout, stderr, exit code,
+  launcher in default file-only mode for path enforcement.
+- `shell` returns stdout, stderr, exit code,
   signal, timeout, cancellation, and output-limit state. Timeout/cancellation
   kills the owned POSIX process group but does not contain processes that escape
   it. Errors are MCP `isError` results, not `(ok)`.

@@ -50,4 +50,4 @@ function createPathPolicy(rules, protectedPaths = []) {
   return { allows, assert, isProtected };
 }
 
-module.exports = { MODES, resolvePolicyPath, createPathPolicy, accessDenied };
+module.exports = { MODES, resolvePolicyPath, createPathPolicy, accessDenied, pathWithin };

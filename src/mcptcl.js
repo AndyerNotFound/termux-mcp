@@ -6,9 +6,11 @@ const { setLogLevel } = require('./logging');
 const { canonicalRoot, withInstallLock } = require('./install-layout');
 const { resolvePolicyPath } = require('./path-policy');
 const { setRule } = require('./security-config');
+const { manageExecution, ADMIN_USAGE } = require('./execution-admin');
 
 const USAGE = [
   '用法: mcptcl <命令>',
+  ...ADMIN_USAGE,
   '  upgrade                         更新当前安装（保留配置）',
   '  install <path> [<name>]          离线安装到绝对路径，可登记管理名称',
   '  setup <path 或 name>             验证并补齐环境，不启动服务',
@@ -30,6 +32,13 @@ async function main(args = process.argv.slice(2), options = {}) {
   }
   const [command, value, target] = args;
   const count = args.length;
+  if (['tools', 'git', 'intercept', 'doctor'].includes(command) ||
+      (command === 'setup' && value?.startsWith('--'))) {
+    const directory = await canonicalRoot(root);
+    const handled = await withInstallLock(directory, () => manageExecution(directory, args, output));
+    if (!handled) output.error(USAGE);
+    return handled ? 0 : 2;
+  }
   const task = {
     upgrade: count === 1 && (directory => upgrade(directory, { output })),
     install: (count === 2 || count === 3) && (directory => installCopy(directory, value, { output, name: target })),

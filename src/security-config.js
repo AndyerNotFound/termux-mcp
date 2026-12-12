@@ -13,6 +13,7 @@ const canonical = z.string().refine(value => {
 });
 const schema = z.strictObject({
   version: z.literal(1),
+  execution: require('./execution-policy').executionSchema(canonical),
   rules: z.array(z.strictObject({ path: canonical, mode: z.enum(['000', '400', '600']) })).max(MAX_RULES),
   shizuku: z.strictObject({
     directory: canonical.nullable(), enabled: z.boolean(),

@@ -17,7 +17,8 @@ macro_rules! record{($name:ident {$($(#[$attr:meta])* $key:ident:$ty:ty),*})=>{
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct $name{$($(#[$attr])* pub $key:$ty),*}
 }}
-record!(Policy{version:u8,rules:Vec<Rule>,shizuku:Bridge,log_level:String,#[serde(default)] execution:Execution});
+record!(Policy{version:u8,rules:Vec<Rule>,shizuku:Bridge,log_level:String,#[serde(default)] execution:Execution,#[serde(default="auth_default")] auth_enabled:bool});
+fn auth_default() -> bool { true }
 record!(Rule {
     path: PathBuf,
     mode: String
@@ -55,6 +56,7 @@ impl Default for Policy {
             },
             log_level: "warn".into(),
             execution: Execution::default(),
+            auth_enabled: true,
         }
     }
 }

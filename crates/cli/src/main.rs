@@ -57,7 +57,32 @@ async fn run() -> Result<bool> {
                 .unwrap_or_else(|_| "6218".into())
                 .parse()?;
             let auth = token(root.as_deref())?;
-            tm_server::run(root, auth, port).await?
+            let enabled = root.as_deref().map(tm_security::load).transpose()?.map(|p| p.auth_enabled).unwrap_or(true);
+            tm_server::run(root, auth, port, enabled).await?
+        }
+        ["auth", "status"] => {
+            let root = root.as_deref().context("Auth management requires an installation")?;
+            let policy = tm_security::load(root)?;
+            println!("authentication: {}", if policy.auth_enabled { "on" } else { "off" });
+        }
+        ["auth", "on" | "off"] => {
+            let root = root.as_deref().context("Auth management requires an installation")?;
+            let enabled = args[1] == "on";
+            tm_security::update(root, |policy| { policy.auth_enabled = enabled; Ok(()) })?;
+            println!("Authentication {}. Restart the server for this to take effect.", if enabled { "enabled" } else { "disabled" });
+            if !enabled { eprintln!("Warning: any local process can access MCP tools while authentication is off."); }
+        }
+        ["auth", "refresh"] => {
+            let root = root.as_deref().context("Auth management requires an installation")?;
+            let config = tm_security::config(root)?;
+            let _guard = tm_security::Lock::new(config.join(".mcptcl-auth.lock"))?;
+            let path = config.join("token");
+            let value = format!("{}{}\n", tm_core::id(), tm_core::id());
+            tm_security::save(&path, value.as_bytes())?;
+            println!("Token refreshed. Restart the server; update authorized clients with `mcptcl auth token`.");
+        }
+        ["auth", "token"] => {
+            println!("{}", token(root.as_deref())?);
         }
         ["client", rest @ ..] => {
             let auth = token(root.as_deref()).ok();

@@ -68,7 +68,7 @@ fn provision_config(root: &Path) -> Result<()> {
         save(
             &servers,
             &serde_json::to_vec_pretty(
-                &json!({"servers":{"termux":{"url":"http://127.0.0.1:6218/sse","headers":{"Authorization":"Bearer ${MCP_AUTH_TOKEN}"}}}}),
+                &json!({"servers":{"termux":{"url":"http://127.0.0.1:6218/mcp","headers":{"Authorization":"Bearer ${MCP_AUTH_TOKEN}"}}}}),
             )?,
         )?
     }

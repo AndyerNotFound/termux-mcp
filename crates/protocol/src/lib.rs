@@ -77,7 +77,7 @@ impl Peer {
         let peer = self.clone();
         tokio::spawn(async move {
             let result =
-                tokio::select! {biased;_=cancel.cancelled()=>None,v=peer.dispatch(&msg)=>Some(v)};
+                tokio::select! {biased;_=cancel.cancelled()=>None,v=peer.handle(&msg)=>Some(v)};
             if let Some(v) = result {
                 let mut reply = json!({"jsonrpc":"2.0","id":msg["id"]});
                 match v {
@@ -90,7 +90,7 @@ impl Peer {
         });
         true
     }
-    async fn dispatch(&self, msg: &Value) -> Result<Value, (i32, &'static str)> {
+    pub async fn handle(&self, msg: &Value) -> Result<Value, (i32, &'static str)> {
         let m = msg["method"].as_str().unwrap();
         let p = &msg["params"];
         if !matches!(m, "initialize" | "ping" | "tools/list" | "tools/call") {
@@ -125,5 +125,8 @@ impl Peer {
                 )
                 .await),
         }
+    }
+    pub fn initialized(&self) {
+        let _ = self.phase.compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst);
     }
 }

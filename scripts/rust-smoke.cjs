@@ -26,6 +26,17 @@ async function fixture(t) {
   }
   const headers = {Authorization:'Bearer '+env.MCP_AUTH_TOKEN};
   assert.equal((await fetch(url,{headers:{...headers,Origin:'https://example.org'}})).status,403);
+  const endpoint='http://127.0.0.1:16218/mcp';
+  const request=async(method,params,id,session,extra={})=>fetch(endpoint,{method:'POST',headers:{...headers,...(session?{'Mcp-Session-Id':session,'Mcp-Protocol-Version':'2025-11-25'}:{}),...extra,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',...(id===undefined?{}:{id}),method,params})});
+  const init=await request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'smoke',version:'1'}},1);
+  assert.equal(init.status,200);
+  const session=init.headers.get('mcp-session-id');
+  assert.ok(session);
+  assert.equal((await request('notifications/initialized',{},undefined,session)).status,202);
+  const listing=await request('tools/list',{},2,session);
+  assert.equal(listing.status,200);
+  assert.deepEqual((await listing.json()).result.tools.map(t=>t.name),['file']);
+  assert.equal((await fetch(endpoint,{method:'DELETE',headers:{...headers,'Mcp-Session-Id':session}})).status,204);
   const a = await connectServer({url,headers});
   try {await runCases({root,work,a,env});} finally {await a.close();}
 }
@@ -81,6 +92,15 @@ test('native installation, offline copy, client, coding tools and rollback', {ti
   await fs.unlink(path.join(copy,'app','extra'));
   await run('mcptcl','uninstall','second');
   assert.deepEqual(await fs.readdir(copy),['keep']);
+  assert.match((await run('mcptcl','auth','status')).stdout,/authentication: on/);
+  const firstToken=(await run('mcptcl','auth','token')).stdout.trim();
+  assert.ok(firstToken.length>=32);
+  await run('mcptcl','auth','off');
+  assert.match((await run('mcptcl','auth','status')).stdout,/authentication: off/);
+  await run('mcptcl','auth','on');
+  await run('mcptcl','auth','refresh');
+  const nextToken=(await run('mcptcl','auth','token')).stdout.trim();
+  assert.notEqual(nextToken,firstToken);
   const sha=require('node:crypto').createHash('sha256').update(await fs.readFile(bin)).digest('hex');
   const upgrade=sum=>exec(path.join(root,'mcptcl'),['upgrade'],{env:{...process.env,TERMUX_MCP_UPGRADE_FILE:bin,TERMUX_MCP_UPGRADE_SHA256:sum}});
   await assert.rejects(upgrade('0'.repeat(64)));

@@ -1,47 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use regex::RegexBuilder;
 use serde_json::{Value, json};
-use sha2::Digest;
-use std::collections::VecDeque;
 use tm_core::LIMIT;
-
-pub fn scan(bytes: &[u8], args: &Value) -> Result<String> {
-    let action = &args["action"];
-    if action == "hash" {
-        return Ok(match args["algorithm"].as_str().unwrap_or("md5") {
-            "sha1" => format!("{:x}", sha1::Sha1::digest(bytes)),
-            "sha256" => format!("{:x}", sha2::Sha256::digest(bytes)),
-            _ => format!("{:x}", md5::Md5::digest(bytes)),
-        });
-    }
-    let text = String::from_utf8_lossy(bytes);
-    if action == "wc" {
-        return Ok(format!(
-            "Lines:{} Words:{} Bytes:{}",
-            bytes.iter().filter(|c| **c == b'\n').count(),
-            text.split_whitespace().count(),
-            bytes.len()
-        ));
-    }
-    let count = args["lines"].as_u64().unwrap_or(10) as usize;
-    if count == 0 {
-        return Ok(String::new());
-    }
-    let mut lines = VecDeque::<&str>::new();
-    let mut size = 0;
-    for s in text.lines() {
-        if lines.len() == count {
-            size -= lines.pop_front().unwrap().len() + 1;
-        }
-        size += s.len() + 1;
-        ensure!(size <= LIMIT + 1, "Line limit exceeded");
-        lines.push_back(s);
-        if action == "head" && lines.len() == count {
-            break;
-        }
-    }
-    Ok(lines.make_contiguous().join("\n"))
-}
 
 pub fn process(text: &str, args: &Value) -> Result<(String, usize)> {
     let pat = args["searchPattern"]

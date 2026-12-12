@@ -30,6 +30,16 @@ jobs:
       - run: node scripts/rust-contract.cjs
       - run: cargo build --locked -p termux-mcp
       - run: node --test scripts/rust-smoke.cjs
+      - name: Verify packaged bootstrap
+        run: |
+          cp scripts/install-native.sh target/debug/
+          cd target/debug
+          sha256sum termux-mcp > termux-mcp.sha256
+          bash install-native.sh "$RUNNER_TEMP/termux-mcp-native"
+          "$RUNNER_TEMP/termux-mcp-native/mcptcl" tools list
+          printf 'invalid\n' > termux-mcp.sha256
+          if bash install-native.sh "$RUNNER_TEMP/not-installed"; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/not-installed"
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -56,7 +66,10 @@ jobs:
           cd "target/$TARGET/release"
           "$bin/llvm-readelf" -h -d termux-mcp
           sha256sum termux-mcp > termux-mcp.sha256
-          tar -czf "$GITHUB_WORKSPACE/termux-mcp-$TARGET.tar.gz" termux-mcp termux-mcp.sha256
+          cp "$GITHUB_WORKSPACE/scripts/install-native.sh" .
+          cp "$GITHUB_WORKSPACE/LICENSE" .
+          stat -c '%s bytes' termux-mcp
+          tar -czf "$GITHUB_WORKSPACE/termux-mcp-$TARGET.tar.gz" termux-mcp termux-mcp.sha256 install-native.sh LICENSE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: termux-mcp-${{ matrix.target }}

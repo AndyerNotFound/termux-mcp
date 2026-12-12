@@ -1,5 +1,5 @@
 //! Native copies use a separate registry. Never adopt or recursively delete a
-//! JS installation. A local, digest-pinned upgrade keeps the prior executable.
+//! JS installation. Migration snapshots only the three private config files. A local, digest-pinned upgrade keeps the prior executable.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -57,14 +57,10 @@ fn provision(root: &Path) -> Result<()> {
     if !token.try_exists()? {
         save(&token, format!("{}{}\n", id(), id()).as_bytes())?
     }
-    let auth = private(&token, 4096)?;
+    let raw = private(&token, 4096)?;
+    let auth = raw.strip_suffix(b"\n").unwrap_or(&raw);
     ensure!(
-        auth.len() >= 32
-            && auth
-                .strip_suffix(b"\n")
-                .unwrap_or(&auth)
-                .iter()
-                .all(u8::is_ascii_graphic),
+        auth.len() >= 32 && auth.iter().all(u8::is_ascii_graphic),
         "Invalid private token"
     );
     let servers = d.join("servers.json");
@@ -162,6 +158,44 @@ fn destination(dest: &str) -> Result<PathBuf> {
     Ok(d)
 }
 pub fn create(root: Option<&Path>, dest: &str, name: Option<&str>) -> Result<()> {
+    stage_copy(root, dest, name, None)
+}
+
+/// Explicit, non-destructive migration. Do not import a registry, executable,
+/// script, cached result, or any file from the old application tree.
+pub fn migrate(source: &str, dest: &str) -> Result<()> {
+    let old = destination(source)?;
+    let d = destination(dest)?;
+    distinct(&old, &d)?;
+    let _lock = super::lock(&old)?;
+    let config = config(&old)?;
+    let _security = sec::Lock::new(config.join(".mcptcl-security.lock"))?;
+    let meta: Value = serde_json::from_slice(&private(&old.join("installation.json"), 65536)?)?;
+    ensure!(
+        meta["revision"]
+            .as_str()
+            .is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            && meta["port"] == 6218,
+        "Expected a Node installation using the default port"
+    );
+    let policy = sec::load(&old)?;
+    let auth = private(&config.join("token"), 4096)?;
+    let client = private(&config.join("servers.json"), 1048576)?;
+    let checked: Value = serde_json::from_slice(&client)?;
+    ensure!(checked.is_object(), "Invalid server configuration");
+    let data = [
+        ("token", auth),
+        ("servers.json", client),
+        ("security.json", serde_json::to_vec_pretty(&policy)?),
+    ];
+    stage_copy(None, dest, None, Some(&data))
+}
+fn stage_copy(
+    root: Option<&Path>,
+    dest: &str,
+    name: Option<&str>,
+    imported: Option<&[(&str, Vec<u8>)]>,
+) -> Result<()> {
     let d = destination(dest)?;
     let _lock = super::lock(&d)?;
     ensure!(
@@ -198,6 +232,13 @@ pub fn create(root: Option<&Path>, dest: &str, name: Option<&str>) -> Result<()>
         &base.join("installation.json"),
         &serde_json::to_vec_pretty(&meta)?,
     )?;
+    if let Some(files) = imported {
+        let dir = base.join("config");
+        directory(&dir)?;
+        for (name, data) in files {
+            save(&dir.join(name), data)?;
+        }
+    }
     provision(base)?;
     verify(base)?;
     rustix::fs::renameat_with(
@@ -307,6 +348,9 @@ pub fn upgrade(root: &Path) -> Result<()> {
         "Set TERMUX_MCP_UPGRADE_FILE and TERMUX_MCP_UPGRADE_SHA256 to a verified native release",
     )?;
     let expected = env::var("TERMUX_MCP_UPGRADE_SHA256")?;
+    let file = PathBuf::from(file);
+    let m = fs::symlink_metadata(&file)?;
+    ensure!(m.is_file() && m.len() <= MAX, "Invalid upgrade file");
     let bytes = fs::read(file)?;
     ensure!(
         bytes.len() as u64 <= MAX && bytes.starts_with(b"\x7fELF") && digest(&bytes) == expected,

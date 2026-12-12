@@ -9,7 +9,7 @@ use std::{
 #[command(
     version,
     about = "Authenticated local MCP service for Termux",
-    after_help = "Commands: server, client, install, setup, uninstall, upgrade, doctor, tools, git, intercept, chmod, log, shizuku-setup, shizuku"
+    after_help = "Commands: server, client, install, migrate <old-root> <new-root>, setup, uninstall, upgrade, doctor, tools, git, intercept, chmod, log, shizuku-setup, shizuku"
 )]
 struct Cli {
     #[arg(trailing_var_arg=true,num_args=1..)]

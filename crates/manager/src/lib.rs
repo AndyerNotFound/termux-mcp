@@ -111,6 +111,11 @@ fn change(e: &mut Execution, args: &[&str]) -> Result<()> {
     Ok(())
 }
 pub async fn run(root: Option<&Path>, args: &[&str]) -> Result<()> {
+    if let ["migrate", source, dest] = args
+        && root.is_none()
+    {
+        return install::migrate(source, dest);
+    }
     if let ["install", dest] = args
         && root.is_none()
     {

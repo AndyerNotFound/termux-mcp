@@ -1,3 +1,5 @@
+mod archive;
+mod scan;
 mod text;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -192,7 +194,7 @@ fn operate(root: &Path, p: &Policy, target: &Path, a: &Value, legacy: bool) -> R
             }
         }
         "read_file" => String::from_utf8_lossy(&read(&e, LIMIT)?).into_owned(),
-        "head" | "tail" | "hash" | "wc" => text::scan(&read(&e, 64 * 1024 * 1024)?, a)?,
+        "head" | "tail" | "hash" | "wc" => scan::scan(File::open(e.pinned()?)?, a)?,
         "search" | "replace" | "extract_lines" => {
             let (s, n) = text::process(&String::from_utf8_lossy(&read(&e, LIMIT)?), a)?;
             if action == "replace" {
@@ -225,6 +227,9 @@ pub async fn call(root: Option<PathBuf>, policy: Arc<Policy>, args: Value) -> Re
         .context("Missing action")?
         .to_owned();
     let legacy = root.is_none();
+    if legacy && matches!(action.as_str(), "compress" | "extract") {
+        return archive::run(&target, &args).await;
+    }
     let root = root.unwrap_or_else(|| "/proc".into());
     let (r, p, t) = (root.clone(), policy.clone(), target.clone());
     let slot = SLOTS.try_acquire().context("BUSY")?;

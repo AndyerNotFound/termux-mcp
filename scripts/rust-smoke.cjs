@@ -48,6 +48,13 @@ async function runCases({root,work,a}) {
   assert.equal(r.isError,false,r.content[0].text);
   const replay={result_id:r.structuredContent.result_id,result_selector:{mode:'tail',lines:1}};
   assert.equal((await a.callTool('shell',replay)).content[0].text,'two');
+  const task = await a.callTool('shell',{cwd:work,command:'sleep 10',run_in_background:true});
+  const task_id = task.structuredContent.task_id;
+  assert.equal((await a.callTool('shell',{action:'list'})).structuredContent.tasks[0].task_id,task_id);
+  assert.equal((await a.callTool('shell',{action:'cancel',task_id})).structuredContent.status,'cancelled');
+  const invalid = await a.callTool('shell',{cwd:work,command:'touch unwanted',result_selector:{mode:'line_range',start_line:3,end_line:2}});
+  assert.equal(invalid.structuredContent.error_code,'INVALID_REQUEST');
+  await assert.rejects(fs.stat(path.join(work,'unwanted')));
   await admin(['chmod','400',work],{root});
   assert.equal((await a.callTool('shell',replay)).structuredContent.error_code,'RESULT_NOT_FOUND');
 }
@@ -102,4 +109,64 @@ test('native installation, offline copy, client, coding tools and rollback', {ti
     await assert.rejects(call('shell',{cwd:work,command:'printf blocked'}));
     assert.equal(await call('shell',{cwd:work,command:'printf ok'}),'ok');
   } finally {server.kill();await done;}
+});
+
+test('migrate legacy state without rewriting the source or copying unrelated files', async t=>{
+  const base=await fs.mkdtemp(path.join(os.tmpdir(),'tm-migrate-'));
+  t.after(()=>fs.rm(base,{recursive:true,force:true}));
+  const source=path.join(base,'old'), dest=path.join(base,'new');
+  const config=path.join(source,'config');
+  await fs.mkdir(config,{recursive:true,mode:0o700});
+  const write=(name,data)=>fs.writeFile(path.join(source,name),data,{mode:0o600});
+  await write('installation.json',JSON.stringify({revision:'a'.repeat(40),port:6218}));
+  await write('config/token',randomBytes(32).toString('hex')+'\n');
+  await write('config/servers.json','{"servers":{}}');
+  await write('config/custom','unrelated');
+  await require('../src/mcptcl').main(['chmod','400',base],{root:source});
+  const old=await fs.readFile(path.join(config,'security.json'));
+  await exec(bin,['migrate',source,dest]);
+  assert.ok(old.equals(await fs.readFile(path.join(config,'security.json'))));
+  assert.ok((await fs.readFile(path.join(config,'token'))).equals(await fs.readFile(path.join(dest,'config/token'))));
+  assert.deepEqual((await fs.readdir(path.join(dest,'config'))).sort(),['security.json','servers.json','token']);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dest,'config/security.json'))),JSON.parse(old));
+  await assert.rejects(exec(bin,['migrate',source,dest]));
+});
+
+test('native client: streamable HTTP discovery, call exactly once and DELETE',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'tm-http-'));
+  const config=path.join(dir,'servers.json');
+  const requests=[];
+  const server=require('node:http').createServer(async(req,res)=>{
+    if(req.method==='DELETE'){requests.push('delete');res.writeHead(204).end();return;}
+    let body='';for await(const chunk of req)body+=chunk;
+    const {method,id}=JSON.parse(body);requests.push(method);
+    if(method==='notifications/initialized'){res.writeHead(202).end();return;}
+    if(method!=='initialize'&&req.headers['mcp-session-id']!=='fixture'){res.writeHead(400).end();return;}
+    const results={initialize:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'test',version:'1'}},
+      'tools/list':{tools:[{name:'ping',inputSchema:{type:'object'}}]},'tools/call':{content:[{type:'text',text:'pong'}]}};
+    res.writeHead(200,{'content-type':'application/json','mcp-session-id':'fixture'});
+    res.end(JSON.stringify({jsonrpc:'2.0',id,result:results[method]}));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(async()=>{server.close();await fs.rm(dir,{recursive:true,force:true});});
+  await fs.writeFile(config,JSON.stringify({servers:{local:{url:`http://127.0.0.1:${server.address().port}/mcp`}}}));
+  const options={env:{...process.env,MCP_SERVERS_FILE:config},timeout:10000};
+  assert.equal((await exec(bin,['client','call','local::ping'],options)).stdout.trim(),'pong');
+  assert.deepEqual(requests,['initialize','notifications/initialized','tools/list','tools/call','delete']);
+});
+
+test('stdio client routes the original stable public name to one initialized process',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'tm-stdio-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const config=path.join(dir,'servers.json');
+  const script=`const input=require('node:readline').createInterface({input:process.stdin});
+  let ready=false;
+  input.on('line',line=>{const {id,method}=JSON.parse(line);
+    if(method==='notifications/initialized'){ready=true;return;}
+    const result=method==='initialize'?{protocolVersion:'2025-11-25'}:method==='tools/list'?{tools:[{name:'echo',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:ready?'ok':'bad'}]};
+    console.log(JSON.stringify({jsonrpc:'2.0',id,result}));});`;
+  await fs.writeFile(config,JSON.stringify({servers:{local:{command:process.execPath,args:['-e',script]}}}));
+  const name=require('../src/cli').publicToolName('local','echo');
+  const options={env:{...process.env,MCP_SERVERS_FILE:config},timeout:10000};
+  assert.equal((await exec(bin,['client','call',name],options)).stdout.trim(),'ok');
 });

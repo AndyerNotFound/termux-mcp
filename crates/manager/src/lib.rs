@@ -1,5 +1,6 @@
 mod install;
 use anyhow::{Context, Result, bail, ensure};
+pub use install::package_root;
 use sha2::{Digest, Sha256};
 use std::{
     env,

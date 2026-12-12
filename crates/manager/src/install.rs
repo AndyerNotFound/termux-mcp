@@ -47,7 +47,7 @@ fn executable(p: &Path, data: &[u8]) -> Result<()> {
     file.persist_noclobber(p)?;
     Ok(())
 }
-fn provision(root: &Path) -> Result<()> {
+fn provision_config(root: &Path) -> Result<()> {
     let d = root.join("config");
     if !d.try_exists()? {
         directory(&d)?
@@ -77,6 +77,49 @@ fn provision(root: &Path) -> Result<()> {
         sec::update(root, |_| Ok(()))?
     }
     sec::load(root)?;
+    Ok(())
+}
+
+/// The deb owns the executable, never user state. Publish initial state as a
+/// single directory and never silently repair a missing token or policy.
+pub fn package_root(home: &Path) -> Result<PathBuf> {
+    const FORMAT: &str = "termux-mcp-apt-1";
+    ensure!(home.is_absolute(), "Private HOME required");
+    let root = home.join(".termux-mcp");
+    if !root.try_exists()? {
+        let _guard = super::lock(&root)?;
+        let stage = tempfile::Builder::new()
+            .prefix(".termux-mcp-stage.")
+            .tempdir_in(home)?;
+        fs::set_permissions(stage.path(), Permissions::from_mode(0o700))?;
+        save(
+            &stage.path().join("installation.json"),
+            &serde_json::to_vec(&json!({"format":FORMAT}))?,
+        )?;
+        provision_config(stage.path())?;
+        rustix::fs::renameat_with(
+            rustix::fs::CWD,
+            stage.path(),
+            rustix::fs::CWD,
+            &root,
+            rustix::fs::RenameFlags::NOREPLACE,
+        )?;
+        let _ = stage.keep();
+    }
+    let d = config(&root)?;
+    let marker: Value = serde_json::from_slice(&private(&root.join("installation.json"), 4096)?)?;
+    ensure!(
+        marker["format"] == FORMAT,
+        "Unrecognized ~/.termux-mcp; refusing to modify it"
+    );
+    private(&d.join("token"), 4096)?;
+    private(&d.join("security.json"), 262144)?;
+    sec::load(&root)?;
+    Ok(root)
+}
+
+fn provision(root: &Path) -> Result<()> {
+    provision_config(root)?;
     for (name, cmd) in LAUNCHERS {
         let p = root.join(name);
         let text = launcher(cmd)?;

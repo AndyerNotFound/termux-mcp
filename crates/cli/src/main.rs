@@ -15,8 +15,20 @@ struct Cli {
     #[arg(trailing_var_arg=true,num_args=1..)]
     args: Vec<String>,
 }
-fn root() -> Result<Option<PathBuf>> {
+fn root(args: &[&str]) -> Result<Option<PathBuf>> {
     let exe = env::current_exe()?;
+    // Identify the package by its on-disk location, not argv[0] or a mutable
+    // environment variable. A missing HOME must not enable legacy shell mode.
+    if exe.ends_with("usr/bin/termux-mcp") {
+        if args == ["upgrade"] {
+            anyhow::bail!("APT manages this installation; use apt install ./<new-package>.deb");
+        }
+        if matches!(args, ["migrate", _, _]) {
+            return Ok(None);
+        }
+        let home = env::var_os("HOME").context("Missing HOME")?;
+        return Ok(Some(tm_manager::package_root(Path::new(&home))?));
+    }
     if let Some(app) = exe.parent().filter(|p| p.ends_with("app")) {
         return Ok(Some(app.parent().context("Invalid install")?.to_owned()));
     }
@@ -35,8 +47,8 @@ fn token(root: Option<&Path>) -> Result<String> {
 }
 async fn run() -> Result<bool> {
     let cli = Cli::parse();
-    let root = root()?;
     let args = cli.args.iter().map(String::as_str).collect::<Vec<_>>();
+    let root = root(&args)?;
     match args.as_slice() {
         ["server"] => {
             let port = env::var("MCP_PORT")

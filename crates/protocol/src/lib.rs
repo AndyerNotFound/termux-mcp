@@ -127,6 +127,8 @@ impl Peer {
         }
     }
     pub fn initialized(&self) {
-        let _ = self.phase.compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst);
+        let _ = self
+            .phase
+            .compare_exchange(1, 2, Ordering::SeqCst, Ordering::SeqCst);
     }
 }

@@ -3,7 +3,10 @@ use anyhow::{Context, Result};
 
 const TOPICS: &[(&str, &str)] = &[
     ("doctor", "doctor  检查本机工具和 MCP 配置"),
-    ("auth", "auth status | on | off | refresh | token  管理本机 Bearer 认证；状态不泄露令牌，token 会明文输出，修改后需重启服务"),
+    (
+        "auth",
+        "auth status | on | off | refresh | token  管理本机 Bearer 认证；状态不泄露令牌，token 会明文输出，修改后需重启服务",
+    ),
     (
         "tools",
         "tools list | status  查看工具状态\n  tools enable|disable <file|shell|git|test>  开关单个工具\n  tools preset default|coding  仅文件 / 编程工具（重置 Git 授权）",
@@ -46,7 +49,10 @@ const TOPICS: &[(&str, &str)] = &[
         "migrate",
         "migrate <旧目录> <新目录>  将 Node 版配置迁移到新的独立安装",
     ),
-    ("server", "server  前台启动服务，提供 /mcp (Streamable HTTP) 和兼容 /sse，默认监听 127.0.0.1:6218"),
+    (
+        "server",
+        "server  前台启动服务，提供 /mcp (Streamable HTTP) 和兼容 /sse，默认监听 127.0.0.1:6218",
+    ),
     (
         "client",
         "client servers | list  列出服务器或工具\n  client call <工具名或服务器::工具名> [JSON]  调用工具",

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use serde_json::json;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, Request, State},
@@ -19,7 +20,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 use subtle::ConstantTimeEq;
-use serde_json::json;
 use tm_protocol::Peer;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -91,7 +91,11 @@ async fn post_message(
         _ => Code::BAD_REQUEST,
     }
 }
-async fn streamable(State(app): State<Arc<App>>, headers: HeaderMap, Json(msg): Json<serde_json::Value>) -> Response {
+async fn streamable(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(msg): Json<serde_json::Value>,
+) -> Response {
     let method = msg["method"].as_str().unwrap_or("");
     if method == "initialize" {
         let id = tm_core::id();
@@ -100,19 +104,59 @@ async fn streamable(State(app): State<Arc<App>>, headers: HeaderMap, Json(msg): 
         let peer = Peer::new(app.root.clone(), send, stop.clone());
         match peer.handle(&msg).await {
             Ok(result) => {
-                let version = result["protocolVersion"].as_str().unwrap_or("2025-11-25").to_owned();
+                let version = result["protocolVersion"]
+                    .as_str()
+                    .unwrap_or("2025-11-25")
+                    .to_owned();
                 let mut peers = app.http_peers.lock().unwrap();
-                if peers.len() >= 64 { return Code::SERVICE_UNAVAILABLE.into_response(); }
-                peers.insert(id.clone(), HttpPeer { peer, version, stop });
-                return ([("mcp-session-id", id), ("mcp-protocol-version", version.clone())], Json(json!({"jsonrpc":"2.0","id":msg["id"],"result":result}))).into_response();
+                if peers.len() >= 64 {
+                    return Code::SERVICE_UNAVAILABLE.into_response();
+                }
+                peers.insert(
+                    id.clone(),
+                    HttpPeer {
+                        peer,
+                        version: version.clone(),
+                        stop,
+                    },
+                );
+                return (
+                    [
+                        ("mcp-session-id", id),
+                        ("mcp-protocol-version", version.clone()),
+                    ],
+                    Json(json!({"jsonrpc":"2.0","id":msg["id"],"result":result})),
+                )
+                    .into_response();
             }
-            Err((code, message)) => return (Code::BAD_REQUEST, Json(json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":code,"message":message}}))).into_response(),
+            Err((code, message)) => return (
+                Code::BAD_REQUEST,
+                Json(
+                    json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":code,"message":message}}),
+                ),
+            )
+                .into_response(),
         }
     }
-    let Some(id) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) else { return Code::BAD_REQUEST.into_response(); };
-    let peer = app.http_peers.lock().unwrap().get(id).map(|s| (s.peer.clone(), s.version.clone()));
-    let Some((peer, version)) = peer else { return Code::NOT_FOUND.into_response(); };
-    if headers.get("mcp-protocol-version").and_then(|v|v.to_str().ok()).is_some_and(|v| v != version) { return Code::BAD_REQUEST.into_response(); }
+    let Some(id) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) else {
+        return Code::BAD_REQUEST.into_response();
+    };
+    let peer = app
+        .http_peers
+        .lock()
+        .unwrap()
+        .get(id)
+        .map(|s| (s.peer.clone(), s.version.clone()));
+    let Some((peer, version)) = peer else {
+        return Code::NOT_FOUND.into_response();
+    };
+    if headers
+        .get("mcp-protocol-version")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v != version)
+    {
+        return Code::BAD_REQUEST.into_response();
+    }
     if method == "notifications/initialized" {
         peer.initialized();
         return Code::ACCEPTED.into_response();
@@ -121,17 +165,29 @@ async fn streamable(State(app): State<Arc<App>>, headers: HeaderMap, Json(msg): 
         return Code::ACCEPTED.into_response();
     }
     match peer.handle(&msg).await {
-        Ok(result) if msg.get("id").is_some() => ([("mcp-session-id", id.to_owned())], Json(json!({"jsonrpc":"2.0","id":msg["id"],"result":result}))).into_response(),
+        Ok(result) if msg.get("id").is_some() => (
+            [("mcp-session-id", id.to_owned())],
+            Json(json!({"jsonrpc":"2.0","id":msg["id"],"result":result})),
+        )
+            .into_response(),
         Ok(_) => Code::ACCEPTED.into_response(),
-        Err((code, message)) => (Code::OK, Json(json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":code,"message":message}}))).into_response(),
+        Err((code, message)) => (
+            Code::OK,
+            Json(json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":code,"message":message}})),
+        )
+            .into_response(),
     }
 }
 async fn delete_session(State(app): State<Arc<App>>, headers: HeaderMap) -> Code {
-    let Some(id) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) else { return Code::BAD_REQUEST; };
+    let Some(id) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) else {
+        return Code::BAD_REQUEST;
+    };
     if let Some(session) = app.http_peers.lock().unwrap().remove(id) {
         session.stop.cancel();
         Code::NO_CONTENT
-    } else { Code::NOT_FOUND }
+    } else {
+        Code::NOT_FOUND
+    }
 }
 fn allowed(h: &HeaderMap, origins: &[String]) -> bool {
     let host = h
@@ -149,10 +205,11 @@ async fn auth(State(app): State<Arc<App>>, req: Request, next: Next) -> Response
     if !allowed(h, &app.origins) {
         return Code::FORBIDDEN.into_response();
     }
-    if app.auth_enabled && (h.get_all(header::AUTHORIZATION).iter().count() != 1
-        || !h
-            .get(header::AUTHORIZATION)
-            .is_some_and(|v| bool::from(app.digest.ct_eq(Sha256::digest(v.as_bytes()).as_slice()))))
+    if app.auth_enabled
+        && (h.get_all(header::AUTHORIZATION).iter().count() != 1
+            || !h.get(header::AUTHORIZATION).is_some_and(|v| {
+                bool::from(app.digest.ct_eq(Sha256::digest(v.as_bytes()).as_slice()))
+            }))
     {
         return (
             Code::UNAUTHORIZED,
@@ -165,7 +222,12 @@ async fn auth(State(app): State<Arc<App>>, req: Request, next: Next) -> Response
     }
     next.run(req).await
 }
-pub async fn run(root: Option<PathBuf>, token: String, port: u16, auth_enabled: bool) -> Result<()> {
+pub async fn run(
+    root: Option<PathBuf>,
+    token: String,
+    port: u16,
+    auth_enabled: bool,
+) -> Result<()> {
     ensure!(
         token.len() >= 32 && token.bytes().all(|c| c.is_ascii_graphic()),
         "Invalid MCP_AUTH_TOKEN"
@@ -207,12 +269,19 @@ pub async fn run(root: Option<PathBuf>, token: String, port: u16, auth_enabled: 
     let router = Router::new()
         .route("/sse", get(connect))
         .route("/messages", post(post_message))
-        .route("/mcp", get(|| async { Code::METHOD_NOT_ALLOWED }).post(streamable).delete(delete_session))
+        .route(
+            "/mcp",
+            get(|| async { Code::METHOD_NOT_ALLOWED })
+                .post(streamable)
+                .delete(delete_session),
+        )
         .layer(DefaultBodyLimit::max(2 * tm_core::LIMIT + 65536))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         .with_state(app.clone());
     if app.root.is_none() {
-        eprintln!("Termux MCP listening at http://127.0.0.1:{port}/mcp (Streamable HTTP) and /sse (legacy)");
+        eprintln!(
+            "Termux MCP listening at http://127.0.0.1:{port}/mcp (Streamable HTTP) and /sse (legacy)"
+        );
     }
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     axum::serve(listener, router)

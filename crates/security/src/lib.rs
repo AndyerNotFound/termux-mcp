@@ -18,7 +18,9 @@ macro_rules! record{($name:ident {$($(#[$attr:meta])* $key:ident:$ty:ty),*})=>{
 pub struct $name{$($(#[$attr])* pub $key:$ty),*}
 }}
 record!(Policy{version:u8,rules:Vec<Rule>,shizuku:Bridge,log_level:String,#[serde(default)] execution:Execution,#[serde(default="auth_default")] auth_enabled:bool});
-fn auth_default() -> bool { true }
+fn auth_default() -> bool {
+    true
+}
 record!(Rule {
     path: PathBuf,
     mode: String

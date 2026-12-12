@@ -17,7 +17,12 @@ async function canonicalPath(target) {
 }
 
 async function withFileLocks(targets, operation, signal) {
-  const keys = [...new Set(await Promise.all(targets.map(canonicalPath)))].sort();
+  return withPathLocks(await Promise.all(targets.map(canonicalPath)), operation, signal);
+}
+
+// Managed paths are already normalized, and must not be followed before authorization.
+async function withPathLocks(targets, operation, signal) {
+  const keys = [...new Set(targets)].sort();
   const held = [];
   try {
     for (const key of keys) {
@@ -38,4 +43,4 @@ async function withFileLocks(targets, operation, signal) {
   }
 }
 
-module.exports = { withFileLocks };
+module.exports = { withFileLocks, withPathLocks };

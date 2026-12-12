@@ -1,8 +1,11 @@
 const express = require('express');
 const crypto = require('node:crypto');
+const path = require('node:path');
 const { hostHeaderValidation } = require('@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js');
 const { SSEServerTransport } = require('@modelcontextprotocol/sdk/server/sse.js');
 const { createServer } = require('./tools');
+const { readSecurity } = require('./security-config');
+const { logEvent } = require('./logging');
 
 function validateToken(token) {
   if (typeof token !== 'string' || !/^[\x21-\x7e]{32,}$/.test(token)) {
@@ -86,10 +89,12 @@ function createApplication({ token, allowedOrigins = [], maxSessions = 64, toolO
   return { app, sessions, closeSessions };
 }
 
-/** @param {{token: string, port?: number, allowedOrigins?: string[], maxSessions?: number, toolOptions?: object}} options */
+/** @param {{token: string, port?: number, allowedOrigins?: string[], maxSessions?: number, toolOptions?: Parameters<typeof createServer>[0]}} options */
 async function startHttpServer({ port = 6218, ...options }) {
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new Error('Invalid MCP_PORT');
   const application = createApplication(options);
+  const managedRoot = options.toolOptions?.managedRoot;
+  if (managedRoot !== undefined) await readSecurity(managedRoot);
   const httpServer = await new Promise((resolve, reject) => {
     const listener = application.app.listen(port, '127.0.0.1');
     listener.once('error', reject);
@@ -111,20 +116,35 @@ async function startHttpServer({ port = 6218, ...options }) {
 }
 
 async function launch({ defaultPort = 6218 } = {}) {
+  // Infer the installation for pre-existing start launchers as well. Direct
+  // source checkout entrypoints retain their explicitly authenticated legacy API.
+  const app = path.resolve(__dirname, '..');
+  const managedRoot = path.basename(app) === 'app' ? path.dirname(app) : process.env.TERMUX_MCP_ROOT;
   const running = await startHttpServer({
     token: process.env.MCP_AUTH_TOKEN,
     port: Number(process.env.MCP_PORT ?? defaultPort),
     allowedOrigins: (process.env.MCP_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean),
+    toolOptions: { managedRoot },
   });
-  console.error('Termux MCP listening at ' + running.url + ' (Bearer authentication required)');
+  async function serviceLog(event) {
+    if (managedRoot === undefined) return;
+    const { logLevel } = await readSecurity(managedRoot).catch(() => ({ logLevel: 'warn' }));
+    logEvent(logLevel, event);
+  }
+  if (managedRoot === undefined) console.error('Termux MCP listening at ' + running.url + ' (Bearer authentication required)');
+  else await serviceLog('started');
   let stopping = false;
   const stop = async () => {
     if (stopping) return;
     stopping = true;
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
-    try { await running.close(); }
-    catch { console.error('Failed to close Termux MCP cleanly'); process.exitCode = 1; }
+    try { await running.close(); await serviceLog('stopped'); }
+    catch {
+      if (managedRoot === undefined) console.error('Failed to close Termux MCP cleanly');
+      else await serviceLog('shutdown_error');
+      process.exitCode = 1;
+    }
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

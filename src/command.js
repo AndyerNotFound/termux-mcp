@@ -9,7 +9,7 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
  * as the shell; detached alone does not make child.kill() recursive.
  * @param {string} bin
  * @param {string[]} args
- * @param {{timeoutMs?: number, maxOutputBytes?: number, signal?: AbortSignal}} [options]
+ * @param {{timeoutMs?: number, maxOutputBytes?: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv}} [options]
  */
 function runCommand(bin, args, options = {}) {
   const timeoutMs = options.timeoutMs ?? COMMAND_TIMEOUT_MS;
@@ -32,6 +32,7 @@ function runCommand(bin, args, options = {}) {
     let fallback;
     const child = spawn(bin, args, {
       detached: process.platform !== 'win32',
+      env: options.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

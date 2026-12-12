@@ -144,6 +144,7 @@ test('installer uses a pinned source and locked script-free dependencies, with p
   assert.equal(start.code, 0, start.stderr);
   let captured = JSON.parse(await fs.readFile(f.capture, 'utf8'));
   assert.equal(captured.entry, 'index.js');
+  assert.equal(captured.root, f.destination);
   assert.equal(captured.port, '6218');
   assert.equal(captured.tokenLength, 64);
   assert.equal(captured.tokenDigest, crypto.createHash('sha256').update(token).digest('hex'));
@@ -164,6 +165,7 @@ test('installer uses a pinned source and locked script-free dependencies, with p
   assert.equal(captured.port, undefined);
   assert.equal(captured.root, f.destination);
   assert.match(result.stdout, /Global command: mcptcl/);
+  assert.match(result.stdout, /mcptcl.* --help/);
   await f.noStagingLeft();
 });
 

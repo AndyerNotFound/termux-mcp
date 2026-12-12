@@ -102,9 +102,24 @@ test('real CLI and smoke script propagate success and failure and close sessions
   const smoke = await runProcess('bash', ['test-mcp-bash.sh'], { env });
   assert.equal(smoke.code, 0, smoke.stderr);
   assert.match(smoke.stdout, /PASS:/);
+  const wrongMode = await runProcess('bash', ['test-mcp-bash.sh'], { env: { ...env, MCP_EXPECT_MANAGED: '1' } });
+  assert.equal(wrongMode.code, 1);
+  assert.match(wrongMode.stderr, /FAIL:/);
   const denied = await runProcess('bash', ['test-mcp-bash.sh'], { env: { ...env, MCP_AUTH_TOKEN: testToken() } });
   assert.equal(denied.code, 1);
   assert.match(denied.stderr, /FAIL:/);
+  await eventually(() => running.sessions.size === 0);
+});
+
+test('managed smoke verifies only file is advertised, checks denials and closes its SSE session', async t => {
+  const root = await fs.realpath(await temporaryDirectory(t));
+  await fs.mkdir(path.join(root, 'config'), { mode: 0o700 });
+  const running = await runningServer(t, { toolOptions: { managedRoot: root } });
+  const result = await runProcess('bash', ['test-mcp-bash.sh'], { env: {
+    ...process.env, MCP_AUTH_TOKEN: running.token, MCP_URL: running.url, MCP_EXPECT_MANAGED: '1',
+  } });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /PASS: authenticated initialize, managed file tool and protected-path denial/);
   await eventually(() => running.sessions.size === 0);
 });
 

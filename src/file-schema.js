@@ -57,4 +57,4 @@ const fileInputSchema = {
   ],
 };
 
-module.exports = { fileArguments, fileInputSchema };
+module.exports = { FILE_ACTIONS, fileArguments, fileInputSchema };

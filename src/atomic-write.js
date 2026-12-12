@@ -22,29 +22,36 @@ async function atomicWrite(target, content, expected = undefined) {
       if (cause.code !== 'ENOENT') throw cause;
     }
   }
-  const temp = path.join(path.dirname(resolved), '.mcp-write-' + randomUUID());
-  let handle;
-  let created = false;
-  try {
-    handle = await fs.open(temp, 'wx', original ? original.mode & 0o777 : 0o600);
-    created = true;
-    await handle.writeFile(content, 'utf8');
-    // open(mode) is filtered by umask; restore existing permission bits explicitly.
-    if (original) await handle.chmod(original.mode & 0o777);
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
+  await writeAndPublish(resolved, content, original && (original.mode & 0o777), async () => {
     if (expected) {
       const now = await fs.stat(resolved);
       if (now.ino !== expected.ino || now.size !== expected.size || now.mtimeMs !== expected.mtimeMs || now.ctimeMs !== expected.ctimeMs) {
         throw new Error('File changed during replacement; refusing to overwrite');
       }
     }
-    await fs.rename(temp, resolved);
+  });
+}
+
+/** The caller supplies a trusted directory path (or pinned directory descriptor). */
+async function writeAndPublish(target, content, mode, beforePublish) {
+  const temp = path.join(path.dirname(target), '.mcp-write-' + randomUUID());
+  let handle;
+  let created = false;
+  try {
+    handle = await fs.open(temp, 'wx', 0o600);
+    created = true;
+    await handle.writeFile(content, 'utf8');
+    if (mode !== undefined) await handle.chmod(mode);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await beforePublish();
+    await fs.rename(temp, target);
+    created = false;
   } finally {
     await handle?.close();
-    if (created) await fs.rm(temp, { force: true });
+    if (created) await fs.unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
 }
 
-module.exports = { atomicWrite };
+module.exports = { atomicWrite, writeAndPublish };

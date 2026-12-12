@@ -73,6 +73,7 @@ if [[ ! "$MCP_AUTH_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
 fi
 export MCP_AUTH_TOKEN
 export MCP_PORT=6218
+export TERMUX_MCP_ROOT="$ROOT"
 LAUNCHER
         ;;
       client)
@@ -202,7 +203,7 @@ CONFIG
   printf 'No background service was started and no shell/MCP client configuration was changed.\n'
   printf 'Start in the foreground:\n  %q\n' "$install_dir/start"
   printf 'From another Termux session, list tools:\n  %q list\n' "$install_dir/client"
-  printf 'Manage this installation:\n  %q upgrade\n  %q install /absolute/new/directory\n' "$install_dir/mcptcl" "$install_dir/mcptcl"
+  printf 'Manage this installation:\n  %q --help\n' "$install_dir/mcptcl"
 }
 
 main "$@"

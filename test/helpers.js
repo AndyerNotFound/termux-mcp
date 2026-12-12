@@ -4,8 +4,8 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 
-async function temporaryDirectory(t) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'termux-mcp-test-'));
+async function temporaryDirectory(t, parent = os.tmpdir()) {
+  const directory = await fs.mkdtemp(path.join(parent, 'termux-mcp-test-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   return directory;
 }

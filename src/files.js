@@ -24,7 +24,7 @@ async function regularFile(target, maxBytes) {
   return info;
 }
 
-async function readBounded(target, limit, signal) {
+async function readBoundedBytes(target, limit, signal) {
   // O_NONBLOCK ensures a FIFO cannot block the thread pool between stat/open.
   const handle = await fs.open(target, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
@@ -42,8 +42,13 @@ async function readBounded(target, limit, signal) {
       if (total > limit) throw new Error('File exceeds size limit');
       chunks.push(buffer.subarray(0, bytesRead));
     }
-    return { text: Buffer.concat(chunks).toString('utf8'), info };
+    return { bytes: Buffer.concat(chunks), info };
   } finally { await handle.close(); }
+}
+
+async function readBounded(target, limit, signal) {
+  const { bytes, info } = await readBoundedBytes(target, limit, signal);
+  return { text: bytes.toString('utf8'), info };
 }
 
 async function lineOperation(target, action, count, limits, signal) {
@@ -231,4 +236,4 @@ function createFileHandler({ base = BASE, limits: overrides = {} } = {}) {
   };
 }
 
-module.exports = { createFileHandler, BASE, DEFAULT_LIMITS };
+module.exports = { createFileHandler, BASE, DEFAULT_LIMITS, readBoundedBytes, readBounded, lineOperation, streamOperation };

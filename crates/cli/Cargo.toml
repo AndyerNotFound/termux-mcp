@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+rustix.workspace = true
 tm-client = { path = "../client" }
 tm-core = { path = "../core" }
 tm-manager = { path = "../manager" }

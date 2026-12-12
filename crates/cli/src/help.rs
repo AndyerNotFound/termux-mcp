@@ -51,7 +51,7 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "server",
-        "server  前台启动服务，提供 /mcp (Streamable HTTP) 和兼容 /sse，默认监听 127.0.0.1:6218",
+        "server [start]  安装版默认后台启动，监听 127.0.0.1:6218，提供 /mcp 和 /sse\n  server status | stop | restart  查看运行状态、停止或重启当前安装的服务\n  server --foreground  前台调试，用 Ctrl+C 停止",
     ),
     (
         "client",

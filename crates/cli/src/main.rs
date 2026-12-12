@@ -1,4 +1,5 @@
 mod help;
+mod service;
 use anyhow::{Context, Result};
 use clap::Parser;
 use std::{
@@ -52,19 +53,7 @@ async fn run() -> Result<bool> {
     }
     let root = root(&args)?;
     match args.as_slice() {
-        ["server"] => {
-            let port = env::var("MCP_PORT")
-                .unwrap_or_else(|_| "6218".into())
-                .parse()?;
-            let auth = token(root.as_deref())?;
-            let enabled = root
-                .as_deref()
-                .map(tm_security::load)
-                .transpose()?
-                .map(|p| p.auth_enabled)
-                .unwrap_or(true);
-            tm_server::run(root, auth, port, enabled).await?
-        }
+        ["server", rest @ ..] => return service::command(root, rest).await,
         ["auth", "status"] => {
             let root = root
                 .as_deref()

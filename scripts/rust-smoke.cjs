@@ -16,7 +16,7 @@ async function fixture(t) {
   await fs.mkdir(path.join(root, 'config'), {mode: 0o700, recursive: true});
   await fs.mkdir(work);
   const env = {...process.env, TERMUX_MCP_ROOT:root, MCP_AUTH_TOKEN:randomBytes(32).toString('hex'), MCP_PORT:'16218'};
-  const child = spawn(bin, ['server'], {env, stdio: 'inherit'});
+  const child = spawn(bin, ['server', '--foreground'], {env, stdio: 'inherit'});
   const done = new Promise(resolve => child.once('exit', resolve));
   t.after(async () => {child.kill(); await done; await fs.rm(base, {recursive:true,force:true});});
   for(let i=0;i<100;i++) {
@@ -112,10 +112,23 @@ test('native installation, offline copy, client, coding tools and rollback', {ti
   const previous=await secret(root);
   await upgrade(sha);
   assert.ok(previous.equals(await secret(root)));
-  const server=spawn(path.join(root,'start'),[],{stdio:'inherit'});
-  const done=new Promise(r=>server.once('exit',r));
+  const busy = require('node:net').createServer();
+  await new Promise((resolve,reject)=>busy.once('error',reject).listen(0,'127.0.0.1',resolve));
   try {
-    for(let i=0;i<100;i++) {if(await fetch('http://127.0.0.1:6218/sse').catch(()=>null))break;await delay(50);}
+    const port = String(busy.address().port);
+    await assert.rejects(exec(path.join(root,'start'),[],{
+      env:{...process.env,MCP_PORT:port},timeout:15000,
+    }), e=>e.code===1 && e.stderr.includes('127.0.0.1:'+port) && !e.stdout.includes('启动成功'));
+    assert.ok(busy.listening);
+  } finally {await new Promise(resolve=>busy.close(resolve));}
+  const manage = (...args)=>run('mcptcl','server',...args);
+  try {
+    const started = (await run('start')).stdout;
+    assert.match(started,/启动成功.*后台/);
+    assert.ok(!started.includes(nextToken));
+    const pid = started.match(/PID (\d+)/)[1];
+    assert.match((await manage('status')).stdout,new RegExp('PID '+pid+'\\b'));
+    assert.ok((await manage('start')).stdout.includes('PID '+pid+'）'));
     const tools=JSON.parse((await run('client','list')).stdout);
     assert.equal(tools.length,1);
     await run('mcptcl','chmod','600',work);
@@ -133,7 +146,9 @@ test('native installation, offline copy, client, coding tools and rollback', {ti
     await run('mcptcl','intercept','printf blocked*');
     await assert.rejects(call('shell',{cwd:work,command:'printf blocked'}));
     assert.equal(await call('shell',{cwd:work,command:'printf ok'}),'ok');
-  } finally {server.kill();await done;}
+  } finally {await manage('stop');}
+  await assert.rejects(manage('status'), e=>e.code===1 && e.stdout.includes('未运行'));
+  assert.match((await manage('stop')).stdout,/未运行/);
 });
 
 test('migrate legacy state without rewriting the source or copying unrelated files', async t=>{

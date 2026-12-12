@@ -32,7 +32,7 @@ mcptcl doctor | grep -Fx 'tools: file'
 [[ $fingerprint == "$(sha256sum "$root/config/token" "$root/config/security.json")" ]]
 if "$cmd" upgrade; then exit 1; fi
 if env -u HOME "$cmd" tools list; then exit 1; fi
-setsid "$cmd" server &
+setsid "$cmd" server --foreground &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
 for _ in {1..100}; do
@@ -43,6 +43,23 @@ kill -0 "$pid"
 MCP_AUTH_TOKEN="$(<"$root/config/token")" MCP_URL=http://127.0.0.1:16219/sse MCP_EXPECT_MANAGED=1 node scripts/smoke.js
 kill "$pid"
 wait "$pid"
+trap - EXIT
+# Capture stdout to check that the parent returns without a live terminal pipe.
+trap 'mcptcl server stop >/dev/null || true' EXIT
+started=$(timeout 15 mcptcl server)
+[[ $started == *启动成功* && $started == *后台* && $started == *Bearer* ]]
+[[ $started == *127.0.0.1:16219/mcp* && $started == *127.0.0.1:16219/sse* ]]
+[[ $started != *"$(<"$root/config/token")"* ]]
+[[ $(curl --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:16219/mcp) == 401 ]]
+mcptcl auth off
+termux-mcp server status | grep -F '已开启'
+env -u MCP_PORT mcptcl server restart | grep -F '已关闭'
+[[ $(curl --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:16219/mcp) == 405 ]]
+mcptcl auth on
+termux-mcp server stop | grep -F '已停止'
+[[ ! -e $root/config/.mcptcl-server.sock ]]
+MCP_PORT=0 mcptcl server start | grep -E '127[.]0[.]0[.]1:[1-9][0-9]*/mcp'
+mcptcl server stop
 trap - EXIT
 rm -- "$root/config/token"
 if "$cmd" tools list; then exit 1; fi

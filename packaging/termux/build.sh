@@ -40,7 +40,8 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$root/$prefix" | cut -f1)
 Description: Authenticated local Model Context Protocol server and client for Termux
- Run termux-mcp server and, in a separate session, termux-mcp client list.
+ Run mcptcl server to start in the background, then mcptcl client list.
+ Use mcptcl server status, stop or restart to manage the service.
 CONTROL
 # Termux uses x86_64, not Debian's amd64. GNU dpkg may warn about the '_'.
 dpkg-deb --root-owner-group -Zxz --build "$root" "$package"

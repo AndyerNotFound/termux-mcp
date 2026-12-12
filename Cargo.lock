@@ -1874,6 +1874,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "rustix",
  "serde_json",
  "tm-client",
  "tm-core",

@@ -232,12 +232,16 @@ async fn auth(State(app): State<Arc<App>>, req: Request, next: Next) -> Response
     }
     next.run(req).await
 }
-pub async fn run(
+pub async fn run<F>(
     root: Option<PathBuf>,
     token: String,
     port: u16,
     auth_enabled: bool,
-) -> Result<()> {
+    ready: impl FnOnce(u16) -> Result<F>,
+) -> Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     ensure!(
         token.len() >= 32 && token.bytes().all(|c| c.is_ascii_graphic()),
         "Invalid MCP_AUTH_TOKEN"
@@ -245,7 +249,9 @@ pub async fn run(
     if let Some(r) = &root {
         tm_security::load(r).map_err(|_| anyhow::anyhow!("Invalid MCP configuration"))?;
     }
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+        .await
+        .map_err(|e| anyhow::anyhow!("无法监听 127.0.0.1:{port}，{e}"))?;
     let port = listener.local_addr()?.port();
     let mut origins = ["localhost", "[::1]", "127.0.0.1"]
         .map(|s| format!("http://{s}:{port}"))
@@ -288,15 +294,15 @@ pub async fn run(
         .layer(DefaultBodyLimit::max(2 * tm_core::LIMIT + 65536))
         .layer(middleware::from_fn_with_state(app.clone(), auth))
         .with_state(app.clone());
-    if app.root.is_none() {
-        eprintln!(
-            "Termux MCP listening at http://127.0.0.1:{port}/mcp (Streamable HTTP) and /sse (legacy)"
-        );
-    }
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = ready(port)?;
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {
-            tokio::select! {_=tokio::signal::ctrl_c()=>(),_=term.recv()=>()}
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => (),
+                _ = term.recv() => (),
+                _ = shutdown => (),
+            }
             stop.cancel();
         })
         .await?;

@@ -1,0 +1,18 @@
+[package]
+name = "tm-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tm-core = { path = "../core" }
+tm-execution = { path = "../execution" }
+tm-platform = { path = "../platform" }
+rustix.workspace = true
+tm-security = { path = "../security" }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "tm-filesystem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+tm-core = { path = "../core" }
+globset.workspace = true
+md-5.workspace = true
+tm-platform = { path = "../platform" }
+regex.workspace = true
+rustix.workspace = true
+tm-security = { path = "../security" }
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

@@ -1,0 +1,67 @@
+use anyhow::{Context, Result, ensure};
+use clap::Parser;
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Authenticated local MCP service for Termux",
+    after_help = "Commands: server, client, install, setup, uninstall, upgrade, doctor, tools, git, intercept, chmod, log, shizuku-setup, shizuku"
+)]
+struct Cli {
+    #[arg(trailing_var_arg=true,num_args=1..)]
+    args: Vec<String>,
+}
+fn root() -> Result<Option<PathBuf>> {
+    let exe = env::current_exe()?;
+    if let Some(app) = exe.parent().filter(|p| p.ends_with("app")) {
+        return Ok(Some(app.parent().context("Invalid install")?.to_owned()));
+    }
+    Ok(env::var_os("TERMUX_MCP_ROOT").map(PathBuf::from))
+}
+fn token(root: Option<&Path>) -> Result<String> {
+    if let Some(dir) = root {
+        let path = tm_security::config(dir)?.join("token");
+        if path.try_exists()? {
+            return Ok(String::from_utf8(tm_security::private(&path, 4096)?)?
+                .trim_end_matches('\n')
+                .into());
+        }
+    }
+    env::var("MCP_AUTH_TOKEN").context("MCP_AUTH_TOKEN required")
+}
+async fn run() -> Result<bool> {
+    let cli = Cli::parse();
+    let root = root()?;
+    let args = cli.args.iter().map(String::as_str).collect::<Vec<_>>();
+    match args.as_slice() {
+        ["server"] => {
+            let port = env::var("MCP_PORT")
+                .unwrap_or_else(|_| "6218".into())
+                .parse()?;
+            let auth = token(root.as_deref())?;
+            tm_server::run(root, auth, port).await?
+        }
+        _ => ensure!(false, "Unknown command"),
+    };
+    Ok(true)
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .with_ansi(false)
+        .init();
+    match run().await {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("termux-mcp: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

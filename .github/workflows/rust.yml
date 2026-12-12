@@ -1,0 +1,62 @@
+name: Native
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_TERM_COLOR: never
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo check --locked --workspace --all-targets
+      - run: cargo clippy --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: node scripts/rust-contract.cjs
+      - run: cargo build --locked -p termux-mcp
+      - run: node --test scripts/rust-smoke.cjs
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal --target ${{ matrix.target }}
+      - name: Build Android API 24 binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.3.13750724"
+          if [[ ! -d $ndk ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.3.13750724'; fi
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          suffix="${TARGET//-/_}"
+          cc="$bin/${TARGET/armv7-/armv7a-}24-clang"
+          export "CC_${suffix}=$cc" "AR_${suffix}=$bin/llvm-ar" "CARGO_TARGET_${suffix^^}_LINKER=$cc"
+          cargo build --locked -p termux-mcp --target "$TARGET" --release
+          cd "target/$TARGET/release"
+          "$bin/llvm-readelf" -h -d termux-mcp
+          sha256sum termux-mcp > termux-mcp.sha256
+          tar -czf "$GITHUB_WORKSPACE/termux-mcp-$TARGET.tar.gz" termux-mcp termux-mcp.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: termux-mcp-${{ matrix.target }}
+          path: termux-mcp-${{ matrix.target }}.tar.gz
+          if-no-files-found: error

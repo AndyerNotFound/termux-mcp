@@ -1,0 +1,17 @@
+[package]
+name = "tm-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+tm-core = { path = "../core" }
+rustix.workspace = true
+tm-security = { path = "../security" }
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true

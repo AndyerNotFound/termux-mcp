@@ -1,0 +1,19 @@
+[package]
+name = "termux-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tm-client = { path = "../client" }
+tm-core = { path = "../core" }
+tm-manager = { path = "../manager" }
+tm-security = { path = "../security" }
+serde_json.workspace = true
+tm-server = { path = "../server" }
+tokio.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,1576 @@
+{
+  "legacy": [
+    {
+      "name": "shell",
+      "description": "Run a trusted Termux shell command (not sandboxed); optionally run_in_background. Use action output/cancel with task_id, or list. Tasks and result_id are scoped to the live MCP connection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$"
+          },
+          "timeout": {
+            "description": "Seconds, default 120. Also increase the client timeout for long calls.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "cache": {
+            "description": "Retain a foreground result in this session for up to five minutes (default true).",
+            "type": "boolean"
+          },
+          "result_id": {
+            "description": "Replay a completed result without re-executing. Only result_selector may accompany this.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "result_selector": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_range"
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "ranges": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        }
+                      ],
+                      "additionalItems": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_match"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "regex": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "ignore_case": {
+                    "type": "boolean"
+                  },
+                  "context_before": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "context_after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "head",
+                      "tail"
+                    ]
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "lines"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "json_pointer"
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?:\\/(?:[^~]|~[01])*)?$"
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "run",
+              "output",
+              "list",
+              "cancel"
+            ]
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "pattern": "^[^\\0]+$"
+          },
+          "run_in_background": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "incremental": {
+            "description": "Output only: return unread output by default, false for a full snapshot. Selectors always use the full snapshot.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_environment",
+      "description": "Check whether an executable is installed; does not execute tool-name expressions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[A-Za-z0-9_./+-]+$"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "file",
+      "description": "File operations. Relative paths start at /storage/emulated/0/Download/Termux/ (not a sandbox); absolute paths are allowed. find skips symlinks. Reads/searches are bounded; extract defaults to the archive directory.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "read_file",
+              "create_file",
+              "create_dir",
+              "delete",
+              "copy",
+              "move",
+              "append",
+              "head",
+              "tail",
+              "search",
+              "replace",
+              "extract_lines",
+              "info",
+              "hash",
+              "compress",
+              "extract",
+              "find",
+              "chmod",
+              "wc"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 8388608
+          },
+          "searchPattern": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "replaceWith": {
+            "type": "string",
+            "maxLength": 8388608,
+            "description": "Literal replacement text when useRegex=false; JS replacement syntax when true"
+          },
+          "useRegex": {
+            "type": "boolean",
+            "default": false
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 10
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "md5",
+              "sha1",
+              "sha256"
+            ],
+            "default": "md5"
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 1024,
+            "default": "*"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^[0-7]{3,4}$",
+            "default": "644"
+          }
+        },
+        "required": [
+          "action",
+          "target"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "copy",
+                    "move"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "dest"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "create_file",
+                    "append"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "content"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "search",
+                    "replace",
+                    "extract_lines"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "searchPattern"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "replace"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "replaceWith"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "managed": [
+    {
+      "name": "file",
+      "description": "Path-scoped files. Access requires mcptcl chmod. Links are refused.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "read_file",
+              "create_file",
+              "create_dir",
+              "delete",
+              "copy",
+              "move",
+              "append",
+              "head",
+              "tail",
+              "search",
+              "replace",
+              "extract_lines",
+              "info",
+              "hash",
+              "find",
+              "wc"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 8388608
+          },
+          "searchPattern": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "replaceWith": {
+            "type": "string",
+            "maxLength": 8388608,
+            "description": "Literal replacement text when useRegex=false; JS replacement syntax when true"
+          },
+          "useRegex": {
+            "type": "boolean",
+            "default": false
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 10
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "md5",
+              "sha1",
+              "sha256"
+            ],
+            "default": "md5"
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 1024,
+            "default": "*"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^[0-7]{3,4}$",
+            "default": "644"
+          }
+        },
+        "required": [
+          "action",
+          "target"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "copy",
+                    "move"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "dest"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "create_file",
+                    "append"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "content"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "search",
+                    "replace",
+                    "extract_lines"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "searchPattern"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "replace"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "replaceWith"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shell",
+      "description": "Run a trusted Termux shell command (not sandboxed); optionally run_in_background. Use action output/cancel with task_id, or list. Tasks and result_id are scoped to the live MCP connection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$"
+          },
+          "timeout": {
+            "description": "Seconds, default 120. Also increase the client timeout for long calls.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "cache": {
+            "description": "Retain a foreground result in this session for up to five minutes (default true).",
+            "type": "boolean"
+          },
+          "result_id": {
+            "description": "Replay a completed result without re-executing. Only result_selector may accompany this.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "result_selector": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_range"
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "ranges": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        }
+                      ],
+                      "additionalItems": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_match"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "regex": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "ignore_case": {
+                    "type": "boolean"
+                  },
+                  "context_before": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "context_after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "head",
+                      "tail"
+                    ]
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "lines"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "json_pointer"
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?:\\/(?:[^~]|~[01])*)?$"
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "run",
+              "output",
+              "list",
+              "cancel"
+            ]
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "pattern": "^[^\\0]+$"
+          },
+          "run_in_background": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "incremental": {
+            "description": "Output only: return unread output by default, false for a full snapshot. Selectors always use the full snapshot.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "git",
+      "description": "Structured Git in a trusted repository root. commit needs message; add, restore and blame need paths. checkout and remote actions need branch; remote defaults to administrator-approved origin. No arbitrary args.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$"
+          },
+          "timeout": {
+            "description": "Seconds, default 120. Also increase the client timeout for long calls.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "cache": {
+            "description": "Retain a foreground result in this session for up to five minutes (default true).",
+            "type": "boolean"
+          },
+          "result_id": {
+            "description": "Replay a completed result without re-executing. Only result_selector may accompany this.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "result_selector": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_range"
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "ranges": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        }
+                      ],
+                      "additionalItems": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_match"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "regex": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "ignore_case": {
+                    "type": "boolean"
+                  },
+                  "context_before": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "context_after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "head",
+                      "tail"
+                    ]
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "lines"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "json_pointer"
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?:\\/(?:[^~]|~[01])*)?$"
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "diff",
+              "numstat",
+              "log",
+              "show",
+              "blame",
+              "branches",
+              "worktrees",
+              "add",
+              "commit",
+              "checkout",
+              "worktree_add",
+              "worktree_remove",
+              "restore",
+              "discard_hunk",
+              "fetch",
+              "pull",
+              "push"
+            ]
+          },
+          "paths": {
+            "minItems": 1,
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[^\\0]+$"
+            }
+          },
+          "path": {
+            "description": "Worktree path (absolute or relative to cwd).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$"
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 240,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._/-]*$"
+          },
+          "create": {
+            "type": "boolean"
+          },
+          "remote": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "pattern": "^[^\\0]+$"
+          },
+          "staged": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^(?:HEAD|[0-9a-fA-F]{7,64})$"
+          },
+          "hunk": {
+            "description": "Zero-based unstaged diff hunk index; requires exactly one path.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test",
+      "description": "Run tests in a trusted project; summarize outcomes and up to 100 failures. Defaults to auto. Use node for node:test, python for unittest, or an explicit runner. make test reports target status only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$"
+          },
+          "timeout": {
+            "description": "Seconds, default 120. Also increase the client timeout for long calls.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "cache": {
+            "description": "Retain a foreground result in this session for up to five minutes (default true).",
+            "type": "boolean"
+          },
+          "result_id": {
+            "description": "Replay a completed result without re-executing. Only result_selector may accompany this.",
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "result_selector": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_range"
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8388608
+                  },
+                  "ranges": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8388608
+                        }
+                      ],
+                      "additionalItems": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "line_match"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "regex": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "ignore_case": {
+                    "type": "boolean"
+                  },
+                  "context_before": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "context_after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "head",
+                      "tail"
+                    ]
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr",
+                      "both"
+                    ]
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 8388608
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "show_line_numbers": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "lines"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "json_pointer"
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?:\\/(?:[^~]|~[01])*)?$"
+                  },
+                  "stream": {
+                    "type": "string",
+                    "enum": [
+                      "stdout",
+                      "stderr"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "runner": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "node",
+              "jest",
+              "vitest",
+              "mocha",
+              "python",
+              "unittest",
+              "pytest",
+              "make"
+            ]
+          },
+          "paths": {
+            "minItems": 1,
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[^\\0]+$"
+            }
+          },
+          "filter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\0]+$"
+          },
+          "fail_fast": {
+            "type": "boolean"
+          },
+          "rerun_failed": {
+            "description": "pytest only: use its last-failed cache; no run if unavailable.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "actions": {
+    "status": [
+      "read",
+      [
+        "paths"
+      ]
+    ],
+    "diff": [
+      "read",
+      [
+        "paths",
+        "staged"
+      ]
+    ],
+    "numstat": [
+      "read",
+      [
+        "paths",
+        "staged"
+      ]
+    ],
+    "log": [
+      "read",
+      [
+        "limit",
+        "paths"
+      ]
+    ],
+    "show": [
+      "read",
+      [
+        "revision",
+        "paths"
+      ]
+    ],
+    "blame": [
+      "read",
+      [
+        "paths"
+      ],
+      [
+        "paths"
+      ]
+    ],
+    "branches": [
+      "read",
+      []
+    ],
+    "worktrees": [
+      "read",
+      []
+    ],
+    "add": [
+      "write",
+      [
+        "paths"
+      ],
+      [
+        "paths"
+      ]
+    ],
+    "commit": [
+      "write",
+      [
+        "message",
+        "paths"
+      ],
+      [
+        "message"
+      ]
+    ],
+    "checkout": [
+      "write",
+      [
+        "branch",
+        "create"
+      ],
+      [
+        "branch"
+      ]
+    ],
+    "worktree_add": [
+      "write",
+      [
+        "path",
+        "branch",
+        "create"
+      ],
+      [
+        "path",
+        "branch"
+      ]
+    ],
+    "worktree_remove": [
+      "destructive",
+      [
+        "path"
+      ],
+      [
+        "path"
+      ]
+    ],
+    "restore": [
+      "destructive",
+      [
+        "paths",
+        "staged"
+      ],
+      [
+        "paths"
+      ]
+    ],
+    "discard_hunk": [
+      "destructive",
+      [
+        "paths",
+        "hunk"
+      ],
+      [
+        "paths",
+        "hunk"
+      ]
+    ],
+    "fetch": [
+      "remote",
+      [
+        "remote",
+        "branch"
+      ],
+      [
+        "branch"
+      ]
+    ],
+    "pull": [
+      "remote",
+      [
+        "remote",
+        "branch"
+      ],
+      [
+        "branch"
+      ]
+    ],
+    "push": [
+      "remote",
+      [
+        "remote",
+        "branch"
+      ],
+      [
+        "branch"
+      ]
+    ]
+  }
+}

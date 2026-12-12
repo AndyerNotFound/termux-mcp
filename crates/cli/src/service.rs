@@ -233,7 +233,9 @@ pub async fn command(root: Option<PathBuf>, args: &[&str]) -> Result<bool> {
         println!("{}", info.display("已在运行"));
         return Ok(true);
     }
-    let port = requested.or_else(|| current.map(|i| i.port)).unwrap_or(6218);
+    let port = requested
+        .or_else(|| current.map(|i| i.port))
+        .unwrap_or(6218);
     let info = start(&control, port).await?;
     println!("{}", info.display("启动成功"));
     println!("查看状态  mcptcl server status    停止  mcptcl server stop");

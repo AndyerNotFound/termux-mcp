@@ -17,7 +17,10 @@ macro_rules! record{($name:ident {$($(#[$attr:meta])* $key:ident:$ty:ty),*})=>{
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct $name{$($(#[$attr])* pub $key:$ty),*}
 }}
-record!(Policy{version:u8,rules:Vec<Rule>,shizuku:Bridge,log_level:String,#[serde(default)] execution:Execution,#[serde(default="auth_default")] auth_enabled:bool});
+record!(Policy{version:u8,rules:Vec<Rule>,shizuku:Bridge,log_level:String,#[serde(default)] execution:Execution,#[serde(default="auth_default",skip_serializing_if="auth_is_enabled")] auth_enabled:bool});
+fn auth_is_enabled(enabled: &bool) -> bool {
+    *enabled
+}
 fn auth_default() -> bool {
     true
 }

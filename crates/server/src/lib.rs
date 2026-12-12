@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, ensure};
-use serde_json::json;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, Request, State},
@@ -12,6 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::stream;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -97,6 +97,16 @@ async fn streamable(
     Json(msg): Json<serde_json::Value>,
 ) -> Response {
     let method = msg["method"].as_str().unwrap_or("");
+    if msg["jsonrpc"] != "2.0" || method.is_empty() {
+        return Code::BAD_REQUEST.into_response();
+    }
+    if let Some(id) = msg.get("id") {
+        if !(id.is_string() || id.is_i64()) || method.starts_with("notifications/") {
+            return Code::BAD_REQUEST.into_response();
+        }
+    } else if !method.starts_with("notifications/") {
+        return Code::BAD_REQUEST.into_response();
+    }
     if method == "initialize" {
         let id = tm_core::id();
         let stop = app.stop.child_token();

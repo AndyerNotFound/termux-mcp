@@ -32,11 +32,16 @@ async function fixture(t) {
   assert.equal(init.status,200);
   const session=init.headers.get('mcp-session-id');
   assert.ok(session);
+  assert.equal((await fetch(endpoint)).status,401);
+  assert.equal((await request('tools/list',{},2)).status,400);
+  assert.equal((await request('notifications/initialized',{},3,session)).status,400);
+  assert.equal((await request('tools/list',{},4,session,{'Mcp-Protocol-Version':'invalid'})).status,400);
   assert.equal((await request('notifications/initialized',{},undefined,session)).status,202);
   const listing=await request('tools/list',{},2,session);
   assert.equal(listing.status,200);
   assert.deepEqual((await listing.json()).result.tools.map(t=>t.name),['file']);
   assert.equal((await fetch(endpoint,{method:'DELETE',headers:{...headers,'Mcp-Session-Id':session}})).status,204);
+  assert.equal((await request('tools/list',{},5,session)).status,404);
   const a = await connectServer({url,headers});
   try {await runCases({root,work,a,env});} finally {await a.close();}
 }
@@ -100,7 +105,7 @@ test('native installation, offline copy, client, coding tools and rollback', {ti
   await run('mcptcl','auth','on');
   await run('mcptcl','auth','refresh');
   const nextToken=(await run('mcptcl','auth','token')).stdout.trim();
-  assert.notEqual(nextToken,firstToken);
+  assert.ok(nextToken!==firstToken);
   const sha=require('node:crypto').createHash('sha256').update(await fs.readFile(bin)).digest('hex');
   const upgrade=sum=>exec(path.join(root,'mcptcl'),['upgrade'],{env:{...process.env,TERMUX_MCP_UPGRADE_FILE:bin,TERMUX_MCP_UPGRADE_SHA256:sum}});
   await assert.rejects(upgrade('0'.repeat(64)));

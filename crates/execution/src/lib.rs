@@ -85,8 +85,12 @@ impl Jobs {
         self.stop.cancel();
         self.items.lock().unwrap().clear()
     }
-    fn retain(self: &Arc<Self>, mut item: Item, mut result: Value) -> bool {
-        let mut items = self.items.lock().unwrap();
+    fn retain(
+        self: &Arc<Self>,
+        items: &mut VecDeque<Item>,
+        mut item: Item,
+        mut result: Value,
+    ) -> bool {
         if self.stop.is_cancelled() {
             return false;
         }
@@ -311,8 +315,8 @@ impl Jobs {
                     |_| json!({"code":null,"stdout":"","stderr":"","error_code":"COMMAND_FAILED"}),
                 );
                 v["result_id"] = json!(key);
+                let mut items = jobs.items.lock().unwrap();
                 let item = {
-                    let mut items = jobs.items.lock().unwrap();
                     items
                         .iter()
                         .position(|i| i.key == key)
@@ -320,7 +324,7 @@ impl Jobs {
                 };
                 if let Some(item) = item {
                     item.buf.lock().unwrap().data = Default::default();
-                    jobs.retain(item, v);
+                    jobs.retain(&mut items, item, v);
                 }
             });
             return Ok(envelope(summary.to_string(), false, summary));
@@ -329,7 +333,7 @@ impl Jobs {
         if a["cache"] != false {
             buf.lock().unwrap().data = Default::default();
             v["result_id"] = json!(key);
-            if !self.retain(item, v.clone()) {
+            if !self.retain(&mut self.items.lock().unwrap(), item, v.clone()) {
                 v.as_object_mut().unwrap().remove("result_id");
             }
         }

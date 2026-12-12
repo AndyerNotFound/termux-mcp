@@ -103,10 +103,10 @@ impl Peer {
                 self.phase
                     .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
                     .map_err(|_| (-32600, "Already initialized"))?;
-                let version = match p["protocolVersion"].as_str() {
-                    Some(s @ ("2024-11-05" | "2025-03-26" | "2025-06-18")) => s,
-                    _ => "2025-11-25",
-                };
+                let version = p["protocolVersion"]
+                    .as_str()
+                    .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
+                    .unwrap_or("2025-11-25");
                 Ok(
                     json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"termux","version":"2.0.0"}}),
                 )

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use clap::Parser;
 use std::{
     env,
@@ -45,7 +45,11 @@ async fn run() -> Result<bool> {
             let auth = token(root.as_deref())?;
             tm_server::run(root, auth, port).await?
         }
-        _ => ensure!(false, "Unknown command"),
+        ["client", rest @ ..] => {
+            let auth = token(root.as_deref()).ok();
+            return tm_client::run(rest, root.as_deref(), auth.as_deref()).await;
+        }
+        _ => tm_manager::run(root.as_deref(), &args).await?,
     };
     Ok(true)
 }

@@ -165,7 +165,7 @@ pub fn create(root: Option<&Path>, dest: &str, name: Option<&str>) -> Result<()>
     let d = destination(dest)?;
     let _lock = super::lock(&d)?;
     ensure!(
-        !d.try_exists()
+        !d.try_exists()?
             && name.is_none_or(|s| s.len() <= 64
                 && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
                 && s.bytes()

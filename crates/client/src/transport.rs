@@ -136,14 +136,95 @@ impl Connection {
             (100..=60000).contains(&connect) && (1..=3600000).contains(&time),
             "Timeout out of range"
         );
-        timeout(Duration::from_millis(connect),async move{
- let wire=if let Some(address)=config.url{ensure!(config.command.is_none()&&config.args.is_empty()&&config.cwd.is_none(),"Conflicting transport options");let url=Url::parse(&address)?;ensure!(matches!(url.scheme(),"http"|"https")&&url.username().is_empty()&&url.password().is_none(),"Invalid URL");let mut headers=HeaderMap::new();for (name,value) in config.headers{let mut h=HeaderValue::from_str(&value)?;h.set_sensitive(true);headers.insert(HeaderName::from_bytes(name.as_bytes())?,h);}
- let client=Client::builder().default_headers(headers).redirect(reqwest::redirect::Policy::none()).no_proxy().build()?;let mut h=Http{client,url,session:None,sse:None,auto:matches!(config.transport.as_deref(),None|Some("auto")),version:None};match config.transport.as_deref(){Some("sse")=>h.legacy().await?,None|Some("http"|"auto")=>(),_=>bail!("Unknown transport")};Wire::Network(h)
- }else{ensure!(config.transport.is_none()&&config.headers.is_empty(),"Invalid stdio config");let mut cmd=Command::new(config.command.context("Missing command")?);cmd.args(config.args).env_remove("MCP_AUTH_TOKEN").envs(config.env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);if let Some(d)=config.cwd{cmd.current_dir(d);}let mut child=cmd.spawn()?;let lines=FramedRead::new(child.stdout.take().unwrap(),LinesCodec::new_with_max_length(MAX));Wire::Pipe(child,lines)};
- let mut c=Self{wire,serial:0,deadline:Duration::from_millis(time)};
- let info=c.request("initialize",json!({"protocolVersion":"2025-11-25","clientInfo":{"name":"termux-llm","version":"1.0.0"},"capabilities":{}})).await?;
- let version=info["protocolVersion"].as_str().context("Missing protocol")?;ensure!(matches!(version,"2025-11-25"|"2025-06-18"|"2025-03-26"|"2024-11-05"),"Unknown protocol");if let Wire::Network(h)=&mut c.wire{h.version=Some(version.into())}
- c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await?;Ok(c)}).await?
+        timeout(
+            Duration::from_millis(connect),
+            Self::initialize(config, time),
+        )
+        .await?
+    }
+    async fn initialize(config: Config, time: u64) -> Result<Self> {
+        let wire = if let Some(address) = config.url {
+            ensure!(
+                config.command.is_none() && config.args.is_empty() && config.cwd.is_none(),
+                "Conflicting transport options"
+            );
+            let url = Url::parse(&address)?;
+            ensure!(
+                matches!(url.scheme(), "http" | "https")
+                    && url.username().is_empty()
+                    && url.password().is_none(),
+                "Invalid URL"
+            );
+            let mut headers = HeaderMap::new();
+            for (name, value) in config.headers {
+                let mut h = HeaderValue::from_str(&value)?;
+                h.set_sensitive(true);
+                headers.insert(HeaderName::from_bytes(name.as_bytes())?, h);
+            }
+            let client = Client::builder()
+                .default_headers(headers)
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .build()?;
+            let mut h = Http {
+                client,
+                url,
+                session: None,
+                sse: None,
+                auto: matches!(config.transport.as_deref(), None | Some("auto")),
+                version: None,
+            };
+            match config.transport.as_deref() {
+                Some("sse") => h.legacy().await?,
+                None | Some("http" | "auto") => (),
+                _ => bail!("Unknown transport"),
+            };
+            Wire::Network(h)
+        } else {
+            ensure!(
+                config.transport.is_none() && config.headers.is_empty(),
+                "Invalid stdio config"
+            );
+            let mut cmd = Command::new(config.command.context("Missing command")?);
+            cmd.args(config.args)
+                .env_remove("MCP_AUTH_TOKEN")
+                .envs(config.env)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            if let Some(d) = config.cwd {
+                cmd.current_dir(d);
+            }
+            let mut child = cmd.spawn()?;
+            let lines = FramedRead::new(
+                child.stdout.take().unwrap(),
+                LinesCodec::new_with_max_length(MAX),
+            );
+            Wire::Pipe(child, lines)
+        };
+        let mut c = Self {
+            wire,
+            serial: 0,
+            deadline: Duration::from_millis(time),
+        };
+        let info=c.request("initialize",json!({"protocolVersion":"2025-11-25","clientInfo":{"name":"termux-llm","version":"1.0.0"},"capabilities":{}})).await?;
+        let version = info["protocolVersion"]
+            .as_str()
+            .context("Missing protocol")?;
+        ensure!(
+            matches!(
+                version,
+                "2025-11-25" | "2025-06-18" | "2025-03-26" | "2024-11-05"
+            ),
+            "Unknown protocol"
+        );
+        if let Wire::Network(h) = &mut c.wire {
+            h.version = Some(version.into())
+        }
+        c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
+            .await?;
+        Ok(c)
     }
     async fn send(&mut self, v: Value) -> Result<Value> {
         match &mut self.wire {
